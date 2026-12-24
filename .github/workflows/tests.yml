@@ -89,7 +89,9 @@ jobs:
               pip install "hassil" "josepy<2"
               ;;
             *)
-              pip install "hassil" "josepy>=2"
+              # habluetooth 10 dropped util.recover_adapter, which the HA test
+              # fixtures patch; HA 2026.6 itself pins 6.8.1.
+              pip install "hassil" "josepy>=2" "habluetooth<10"
               ;;
           esac
           # google-genai installs are intentionally skipped: every recent
