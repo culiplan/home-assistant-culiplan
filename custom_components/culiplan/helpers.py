@@ -31,6 +31,16 @@ def _build_device_info(entry: ConfigEntry) -> DeviceInfo:
     )
 
 
+def parse_day(value: str) -> date:
+    """Return the calendar day of a planned meal.
+
+    The backend stores a day without a time and sends it as midnight UTC.
+    Converting that to local time moves it to the previous day west of UTC,
+    so take the day exactly as it was sent.
+    """
+    return parse_dt(value).date()
+
+
 def parse_dt(value: str) -> datetime:
     """Parse an ISO 8601 date or datetime string into a timezone-aware datetime."""
     try:

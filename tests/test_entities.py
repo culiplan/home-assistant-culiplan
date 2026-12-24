@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -63,7 +63,7 @@ class TestCuliplanCalendar:
         assert len(events) == 1
         e = events[0]
         assert e.summary == "Pasta Carbonara"
-        assert e.start == datetime(2026, 4, 28, 18, 0, 0, tzinfo=timezone.utc)
+        assert e.start == date(2026, 4, 28)
         # Metadata in description as JSON (not as CalendarEvent kwarg).
         meta = json.loads(e.description)
         assert meta["recipe_id"] == "rec1"

@@ -17,10 +17,11 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory  # type: ignore[attr-defined]
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import CuliplanCoordinator
-from .helpers import _build_device_info, parse_dt
+from .helpers import _build_device_info, parse_day, parse_dt
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,20 +85,15 @@ class MealsPlanedThisWeekSensor(_CuliplanSensor):
 
     @property
     def native_value(self) -> int:
-        now = datetime.now(tz=UTC)
-        # Normalize to midnight Monday so the window covers the *whole* ISO
-        # week. Using `now`'s time-of-day would drop earlier-in-week meals
-        # once the current time passes their slot time (e.g. on Friday
-        # afternoon a Monday 18:00 dinner would fall before the window).
-        week_start = (now - timedelta(days=now.weekday())).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
+        # Whole local days, Monday to Sunday: meals have a day, not a time.
+        today = dt_util.now().date()
+        week_start = today - timedelta(days=today.weekday())
         week_end = week_start + timedelta(weeks=1)
         count = 0
         for plan in (self.coordinator.data or {}).get("meal_plans", []):
             for slot in plan.get("slots", []):
                 try:
-                    if week_start <= parse_dt(slot["date"]) < week_end:
+                    if week_start <= parse_day(slot["date"]) < week_end:
                         count += 1
                 except (KeyError, ValueError):
                     pass

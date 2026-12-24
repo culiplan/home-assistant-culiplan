@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, cast
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
@@ -12,10 +12,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import CuliplanCoordinator
-from .helpers import _build_device_info, parse_dt
+from .helpers import _build_device_info, parse_day
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,8 +62,9 @@ class CuliplanCalendar(CoordinatorEntity[CuliplanCoordinator], CalendarEntity):
     @property
     def event(self) -> CalendarEvent | None:
         """Return the current/next upcoming event."""
-        now = datetime.now(tz=UTC)
-        upcoming = [e for e in self._build_events() if e.end > now]
+        # All-day events: today's meal stays current until local midnight.
+        today = dt_util.now().date()
+        upcoming = [e for e in self._build_events() if e.end > today]
         return upcoming[0] if upcoming else None
 
     @property
@@ -84,7 +86,9 @@ class CuliplanCalendar(CoordinatorEntity[CuliplanCoordinator], CalendarEntity):
     ) -> list[CalendarEvent]:
         """Return events within the requested window."""
         return [
-            e for e in self._build_events() if e.start < end_date and e.end > start_date
+            e
+            for e in self._build_events()
+            if e.start_datetime_local < end_date and e.end_datetime_local > start_date
         ]
 
     def _build_events(self) -> list[CalendarEvent]:
@@ -95,8 +99,9 @@ class CuliplanCalendar(CoordinatorEntity[CuliplanCoordinator], CalendarEntity):
                 continue
             for slot in plan.get("slots", []):
                 try:
-                    start = parse_dt(slot["date"])
-                    end = start + timedelta(hours=1)
+                    # A meal is planned for a day, not a time.
+                    start = parse_day(slot["date"])
+                    end = start + timedelta(days=1)
                     # Recipe metadata goes into description as JSON (IDs only per §14.3).
                     description = json.dumps(
                         {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -114,7 +114,8 @@ def test_calendar_events_built_from_normalised_slots(
     events = cal._build_events()
     assert len(events) == 1
     assert events[0].summary == "Pasta"
-    assert events[0].start == datetime(2026, 5, 1, 18, 0, tzinfo=timezone.utc)
+    assert events[0].start == date(2026, 5, 1)
+    assert events[0].end == date(2026, 5, 2)
 
 
 def test_calendar_empty_slots_produces_no_events(
@@ -341,3 +342,44 @@ async def test_prod_shape_yields_exactly_one_calendar_entity(
 
     # Stable unique_id — survives coordinator refreshes without re-registering.
     assert cal.unique_id == "culiplan_calendar_current"
+
+
+# ─── Meals belong to a day, in every time zone ────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("tz", "now_utc"),
+    [
+        ("America/New_York", "2026-12-25T01:30:00+00:00"),  # Thu 20:30 local
+        ("Europe/Brussels", "2026-12-24T17:00:00+00:00"),  # Thu 18:00 local
+        ("Asia/Tokyo", "2026-12-23T16:30:00+00:00"),  # Thu 01:30 local
+    ],
+)
+async def test_todays_meal_is_current_all_day(
+    hass, mock_api_client, mock_config_entry, tz, now_utc
+):
+    from custom_components.culiplan.calendar import CuliplanCalendar
+    from homeassistant.util import dt as dt_util
+    from unittest.mock import patch
+
+    await hass.config.async_set_time_zone(tz)
+    plan = {
+        "id": "current",
+        "name": "Meal Plan",
+        "slots": [
+            {"id": f"e{d}", "date": f"2026-12-{d}T00:00:00.000Z", "title": f"Meal {d}"}
+            for d in (23, 24, 25)
+        ],
+    }
+    coord = _make_coordinator(hass, mock_api_client, mock_config_entry, [plan])
+    cal = CuliplanCalendar(coord, plan, mock_config_entry)
+    now = dt_util.as_local(datetime.fromisoformat(now_utc))
+    with patch("custom_components.culiplan.calendar.dt_util.now", return_value=now):
+        assert cal.event is not None
+        assert cal.event.summary == "Meal 24"
+        assert cal.event.start == date(2026, 12, 24)
+    day_start = dt_util.start_of_local_day(date(2026, 12, 24))
+    events = await cal.async_get_events(
+        hass, day_start, dt_util.start_of_local_day(date(2026, 12, 25))
+    )
+    assert [e.summary for e in events] == ["Meal 24"]

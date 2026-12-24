@@ -2,6 +2,17 @@
 
 All notable changes to the Culiplan Home Assistant integration are documented here. Format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Meals show on the right day in every time zone.** The meal plan calendar turned each planned day into a one-hour event at midnight UTC. West of UTC (for example in the United States) that is the evening before, so every meal appeared a day early. And once that hour had passed, the calendar entity already moved on to the next meal, so "tonight's dinner" could be tomorrow's. Planned meals are now all-day events on the day they were planned for, and today's meal stays current until midnight.
+- "Meals planned this week" counts the week in Home Assistant's own time zone.
+
+### Upgrading
+
+Automations that trigger on the start or end of a meal event now run at local midnight instead of midnight UTC.
+
 ## [0.16.3] - 2026-10-30
 
 ### Fixed
