@@ -88,8 +88,8 @@ def mock_api_client():
             "id": "sl1",
             "name": "Weekly Shop",
             "items": [
-                {"id": "item1", "name": "Pasta", "completed": False},
-                {"id": "item2", "name": "Eggs", "completed": True},
+                {"id": "item1", "name": "Pasta", "checked": False},
+                {"id": "item2", "name": "Eggs", "checked": True},
             ],
         }
     ]

@@ -173,7 +173,7 @@ class TestMealPlansNormalisation:
 class TestShoppingListNormalisation:
     @pytest.mark.asyncio
     async def test_wraps_items_into_single_list(self):
-        items = [{"id": "i1", "name": "Pasta", "completed": False}]
+        items = [{"id": "i1", "name": "Pasta", "checked": False}]
         client = _make_client("get", _make_resp(json_payload=items))
         result = await client.async_get_shopping_lists()
         assert len(result) == 1

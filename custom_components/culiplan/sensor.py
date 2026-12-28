@@ -125,7 +125,7 @@ class ShoppingItemsCountSensor(_CuliplanSensor):
         count = 0
         for sl in (self.coordinator.data or {}).get("shopping_lists", []):
             for item in sl.get("items", []):
-                if not item.get("completed", False):
+                if not item.get("checked", False):
                     count += 1
         return count
 

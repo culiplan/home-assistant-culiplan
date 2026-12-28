@@ -18,7 +18,7 @@ import { LitElement, html, css } from "lit";
 
 /**
  * Type shapes for data coming from the HA state machine / Culiplan coordinator.
- * The coordinator stores today's meals as a JSON attribute on the calendar entity.
+ * Today's meals come from the calendar entity's events.
  */
 interface MealItem {
   id: string;
@@ -29,6 +29,29 @@ interface MealItem {
   prepTimeMins?: number;
   cookTimeMins?: number;
   mealType?: "breakfast" | "lunch" | "dinner" | "snack";
+}
+
+interface CalendarApiEvent {
+  uid?: string;
+  summary: string;
+  description?: string;
+}
+
+/** The integration puts recipe id, servings and course in the description as JSON. */
+function toMeal(event: CalendarApiEvent): MealItem {
+  let details: { recipe_id?: string; servings?: number; course?: string } = {};
+  try {
+    details = JSON.parse(event.description ?? "{}") ?? {};
+  } catch {
+    // Not our JSON; the title is enough.
+  }
+  return {
+    id: event.uid ?? event.summary,
+    title: event.summary,
+    recipeId: details.recipe_id ?? undefined,
+    servings: details.servings ?? undefined,
+    mealType: details.course as MealItem["mealType"],
+  };
 }
 
 interface CardConfig {
@@ -64,6 +87,9 @@ class CuliplanKitchenDashboard extends LitElement {
   // HA card lifecycle properties
   private _config: CardConfig = {};
   private _hass: any = null;
+  private _meals: MealItem[] = [];
+  private _fetchKey = "";
+  private _fetchedAt = 0;
 
   static get properties() {
     return {
@@ -87,6 +113,7 @@ class CuliplanKitchenDashboard extends LitElement {
   // Called by HA on state updates
   set hass(hass: any) {
     this._hass = hass;
+    void this._loadMeals();
     this.requestUpdate();
   }
 
@@ -98,25 +125,44 @@ class CuliplanKitchenDashboard extends LitElement {
   // ── Data extraction ──────────────────────────────────────────────────────
 
   private _getMeals(): MealItem[] {
-    if (!this._hass || !this._config.entity) return [];
-    const stateObj = this._hass.states[this._config.entity];
-    if (!stateObj) return [];
+    return this._meals.slice(0, this._config.max_meals ?? 3);
+  }
 
-    // The coordinator stores today's meals as `today_meals` JSON attribute
-    const raw = stateObj.attributes?.today_meals;
-    if (!raw) return [];
+  /** Reads today's events; again after a change, on a new day, or after a minute. */
+  private async _loadMeals(): Promise<void> {
+    const entity = this._config.entity;
+    const stateObj = entity ? this._hass?.states[entity] : undefined;
+    if (!entity || !stateObj) return;
+
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    const key = `${entity}|${start.toISOString()}|${stateObj.last_updated}`;
+    if (key === this._fetchKey && Date.now() - this._fetchedAt < 60_000) return;
+    this._fetchKey = key;
+    this._fetchedAt = Date.now();
+
     try {
-      const meals: MealItem[] = typeof raw === "string" ? JSON.parse(raw) : raw;
-      return meals.slice(0, this._config.max_meals ?? 3);
-    } catch {
-      return [];
+      const events: CalendarApiEvent[] = await this._hass.callApi(
+        "GET",
+        `calendars/${entity}?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`,
+      );
+      if (key !== this._fetchKey) return;
+      this._meals = events.map(toMeal);
+      // Class fields hide Lit's accessors, so a redraw must be asked for.
+      this.requestUpdate();
+    } catch (err) {
+      // Keep what is shown; the next state update tries again after a minute.
+      console.warn("Culiplan: could not load today's meals", err);
     }
   }
 
   private _getShoppingCount(): number {
-    if (!this._hass || !this._config.shopping_entity) return 0;
-    const stateObj = this._hass.states[this._config.shopping_entity];
-    return stateObj?.attributes?.items_count ?? 0;
+    // The state of a to-do entity is its number of open items.
+    const entity = this._config.shopping_entity;
+    const count = Number(entity ? this._hass?.states[entity]?.state : 0);
+    return Number.isFinite(count) ? count : 0;
   }
 
   private _getTotalTime(meal: MealItem): string {

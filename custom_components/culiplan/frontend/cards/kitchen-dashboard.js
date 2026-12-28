@@ -11,7 +11,7 @@ var __defProp = Object.defineProperty;
 var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
 var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-// node_modules/.pnpm/@lit+reactive-element@1.6.3/node_modules/@lit/reactive-element/css-tag.js
+// ../../../../../../../Users/vincentspeecke/Documents/Culiplan/home-assistant-culiplan/node_modules/.pnpm/@lit+reactive-element@1.6.3/node_modules/@lit/reactive-element/css-tag.js
 /**
  * @license
  * Copyright 2019 Google LLC
@@ -60,7 +60,7 @@ var c = e ? (t3) => t3 : (t3) => t3 instanceof CSSStyleSheet ? ((t4) => {
   return r(e4);
 })(t3) : t3;
 
-// node_modules/.pnpm/@lit+reactive-element@1.6.3/node_modules/@lit/reactive-element/reactive-element.js
+// ../../../../../../../Users/vincentspeecke/Documents/Culiplan/home-assistant-culiplan/node_modules/.pnpm/@lit+reactive-element@1.6.3/node_modules/@lit/reactive-element/reactive-element.js
 /**
  * @license
  * Copyright 2017 Google LLC
@@ -279,7 +279,7 @@ var u = class extends HTMLElement {
 };
 u[d] = true, u.elementProperties = /* @__PURE__ */ new Map(), u.elementStyles = [], u.shadowRootOptions = { mode: "open" }, null == o2 || o2({ ReactiveElement: u }), (null !== (s2 = e2.reactiveElementVersions) && void 0 !== s2 ? s2 : e2.reactiveElementVersions = []).push("1.6.3");
 
-// node_modules/.pnpm/lit-html@2.8.0/node_modules/lit-html/lit-html.js
+// ../../../../../../../Users/vincentspeecke/Documents/Culiplan/home-assistant-culiplan/node_modules/.pnpm/lit-html@2.8.0/node_modules/lit-html/lit-html.js
 /**
  * @license
  * Copyright 2017 Google LLC
@@ -555,7 +555,7 @@ var D = (t3, i3, s5) => {
   return l4._$AI(t3), l4;
 };
 
-// node_modules/.pnpm/lit-element@3.3.3/node_modules/lit-element/lit-element.js
+// ../../../../../../../Users/vincentspeecke/Documents/Culiplan/home-assistant-culiplan/node_modules/.pnpm/lit-element@3.3.3/node_modules/lit-element/lit-element.js
 /**
  * @license
  * Copyright 2017 Google LLC
@@ -593,7 +593,7 @@ var n4 = globalThis.litElementPolyfillSupport;
 null == n4 || n4({ LitElement: s4 });
 (null !== (o4 = globalThis.litElementVersions) && void 0 !== o4 ? o4 : globalThis.litElementVersions = []).push("3.3.3");
 
-// node_modules/.pnpm/lit-html@2.8.0/node_modules/lit-html/is-server.js
+// ../../../../../../../Users/vincentspeecke/Documents/Culiplan/home-assistant-culiplan/node_modules/.pnpm/lit-html@2.8.0/node_modules/lit-html/is-server.js
 /**
  * @license
  * Copyright 2022 Google LLC
@@ -601,6 +601,20 @@ null == n4 || n4({ LitElement: s4 });
  */
 
 // lovelace/cards/kitchen-dashboard.ts
+function toMeal(event) {
+  let details = {};
+  try {
+    details = JSON.parse(event.description ?? "{}") ?? {};
+  } catch {
+  }
+  return {
+    id: event.uid ?? event.summary,
+    title: event.summary,
+    recipeId: details.recipe_id ?? void 0,
+    servings: details.servings ?? void 0,
+    mealType: details.course
+  };
+}
 var MEAL_TYPE_LABELS = {
   breakfast: "Breakfast",
   lunch: "Lunch",
@@ -619,6 +633,9 @@ var CuliplanKitchenDashboard = class extends s4 {
     // HA card lifecycle properties
     __publicField(this, "_config", {});
     __publicField(this, "_hass", null);
+    __publicField(this, "_meals", []);
+    __publicField(this, "_fetchKey", "");
+    __publicField(this, "_fetchedAt", 0);
   }
   static get properties() {
     return {
@@ -640,6 +657,7 @@ var CuliplanKitchenDashboard = class extends s4 {
   // Called by HA on state updates
   set hass(hass) {
     this._hass = hass;
+    void this._loadMeals();
     this.requestUpdate();
   }
   // Required by HA to determine card height in the dashboard grid
@@ -648,22 +666,37 @@ var CuliplanKitchenDashboard = class extends s4 {
   }
   // ── Data extraction ──────────────────────────────────────────────────────
   _getMeals() {
-    if (!this._hass || !this._config.entity) return [];
-    const stateObj = this._hass.states[this._config.entity];
-    if (!stateObj) return [];
-    const raw = stateObj.attributes?.today_meals;
-    if (!raw) return [];
+    return this._meals.slice(0, this._config.max_meals ?? 3);
+  }
+  /** Reads today's events; again after a change, on a new day, or after a minute. */
+  async _loadMeals() {
+    const entity = this._config.entity;
+    const stateObj = entity ? this._hass?.states[entity] : void 0;
+    if (!entity || !stateObj) return;
+    const start = /* @__PURE__ */ new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    const key = `${entity}|${start.toISOString()}|${stateObj.last_updated}`;
+    if (key === this._fetchKey && Date.now() - this._fetchedAt < 6e4) return;
+    this._fetchKey = key;
+    this._fetchedAt = Date.now();
     try {
-      const meals = typeof raw === "string" ? JSON.parse(raw) : raw;
-      return meals.slice(0, this._config.max_meals ?? 3);
-    } catch {
-      return [];
+      const events = await this._hass.callApi(
+        "GET",
+        `calendars/${entity}?start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`
+      );
+      if (key !== this._fetchKey) return;
+      this._meals = events.map(toMeal);
+      this.requestUpdate();
+    } catch (err) {
+      console.warn("Culiplan: could not load today's meals", err);
     }
   }
   _getShoppingCount() {
-    if (!this._hass || !this._config.shopping_entity) return 0;
-    const stateObj = this._hass.states[this._config.shopping_entity];
-    return stateObj?.attributes?.items_count ?? 0;
+    const entity = this._config.shopping_entity;
+    const count = Number(entity ? this._hass?.states[entity]?.state : 0);
+    return Number.isFinite(count) ? count : 0;
   }
   _getTotalTime(meal) {
     const total = (meal.prepTimeMins ?? 0) + (meal.cookTimeMins ?? 0);

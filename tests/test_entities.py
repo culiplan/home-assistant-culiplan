@@ -39,8 +39,8 @@ def full_coordinator(hass, mock_api_client, mock_config_entry):
                 "id": "sl1",
                 "name": "Weekly Shop",
                 "items": [
-                    {"id": "item1", "name": "Pasta", "completed": False},
-                    {"id": "item2", "name": "Eggs", "completed": True},
+                    {"id": "item1", "name": "Pasta", "checked": False},
+                    {"id": "item2", "name": "Eggs", "checked": True},
                 ],
             }
         ],
@@ -229,9 +229,9 @@ class TestSensorTrio:
                 {
                     "id": "sl1",
                     "items": [
-                        {"id": "i1", "completed": False},
-                        {"id": "i2", "completed": False},
-                        {"id": "i3", "completed": True},
+                        {"id": "i1", "checked": False},
+                        {"id": "i2", "checked": False},
+                        {"id": "i3", "checked": True},
                     ],
                 }
             ],

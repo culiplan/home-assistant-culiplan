@@ -103,7 +103,7 @@ def _to_todo_item(item: dict[str, Any]) -> TodoItem:
         summary=item.get("name", ""),
         status=(
             TodoItemStatus.COMPLETED
-            if item.get("completed")
+            if item.get("checked")
             else TodoItemStatus.NEEDS_ACTION
         ),
     )
