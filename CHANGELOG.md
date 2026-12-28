@@ -2,6 +2,18 @@
 
 All notable changes to the Culiplan Home Assistant integration are documented here. Format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.5] - 2026-12-28
+
+### Fixed
+
+- **Ticked shopping items stay ticked.** The to-do list read `completed`, but Culiplan sends `checked`, so an item ticked in Home Assistant was saved in Culiplan and then shown as open again. `sensor.culiplan_shopping_items` had the same mistake and also counted ticked items.
+- **The Kitchen Dashboard card shows today's meals.** It read the attributes `today_meals` and `items_count`, which no entity sets, so it always said "No meals planned today" and never showed a number of items. It now reads today's events from the calendar and the state of the to-do list.
+
+### Changed on the Culiplan server (no update needed)
+
+- The calendar shows the name of the dish instead of "dinner".
+- Changes made to the shopping list in Culiplan reach Home Assistant within a few seconds.
+
 ## [0.16.4] - 2026-12-24
 
 ### Fixed
