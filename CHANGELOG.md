@@ -9,6 +9,7 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 - **Voice commands, services and assistants use your own account when two or more Culiplan accounts are linked.** Until now they used the same account for everybody, so one person could change the pantry or shopping list of the other. Someone without an account of their own is told so. With one shared account nothing changes.
   Automations and voice speakers that do not know who is talking keep using the same account as before.
 - **Disabling or removing one of two accounts no longer takes the Culiplan services away from the other.**
+- **A clear message after disconnecting.** If you disconnect Home Assistant in Culiplan, the panel now says so and offers to connect again, instead of showing a sign-in form.
 
 ## [0.16.6] - Unreleased
 
