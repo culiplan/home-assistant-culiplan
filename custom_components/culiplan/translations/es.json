@@ -13,10 +13,11 @@
         "description": "Tu sesión de Culiplan ha expirado. Haz clic en Enviar para volver a autenticarte."
       },
       "account_user": {
-        "title": "¿Quién usa esta cuenta?",
-        "description": "Ya hay otra cuenta de Culiplan vinculada a este Home Assistant. Elige a la persona que usa esta. La verá en el panel de Culiplan.",
+        "title": "¿Quién usa cada cuenta?",
+        "description": "Ya hay otra cuenta de Culiplan vinculada a este Home Assistant. Elige quién usa esta cuenta nueva y quién usa la primera. Cada persona solo ve su propia cuenta en el panel de Culiplan.",
         "data": {
-          "ha_user_id": "Persona"
+          "ha_user_id": "Esta cuenta nueva",
+          "first_account_user": "La cuenta que ya estaba vinculada"
         }
       }
     },
@@ -24,7 +25,7 @@
       "cannot_connect": "No se puede conectar a Culiplan",
       "unknown": "Error inesperado",
       "mealie_token_required": "Introduce un token de API de Mealie.",
-      "user_has_account": "Esta persona ya usa otra cuenta de Culiplan."
+      "same_person": "Elige dos personas distintas."
     },
     "abort": {
       "already_configured": "Culiplan ya está configurado",
@@ -41,16 +42,13 @@
         },
         "data_description": {
           "advanced_ai": "La IA en la nube es el modo predeterminado. Actívalo para usar tu propia clave API o un modelo local.",
-          "ha_user_id": "La persona que ve esta cuenta en el panel de Culiplan. Los demás solo ven su propia cuenta."
+          "ha_user_id": "La persona que ve esta cuenta en el panel de Culiplan. Si eliges a alguien aquí, deja de tener asignada su otra cuenta. Déjalo vacío para nadie en particular: una única cuenta la comparte entonces toda la casa."
         }
       },
       "advanced_ai": {
         "title": "Modo de IA",
         "description": "Elige cómo funcionan las funciones de IA de Culiplan.\n\n**Nube** (predeterminado): Culiplan procesa las solicitudes de IA por ti. Gratis, sin configuración.\n**Tu propia clave**: tu clave API se queda en Home Assistant y las solicitudes van directamente al proveedor de IA. Culiplan nunca ve la clave.\n**Local**: las solicitudes van a tu propio servidor de Ollama o LM Studio."
       }
-    },
-    "error": {
-      "user_has_account": "Esta persona ya usa otra cuenta de Culiplan."
     }
   },
   "issues": {
@@ -68,6 +66,10 @@
           }
         }
       }
+    },
+    "choose_account_users": {
+      "title": "Elige quién usa cada cuenta de Culiplan",
+      "description": "Hay más de una cuenta de Culiplan vinculada y al menos una no tiene persona asignada. Esa persona no puede abrir el panel de Culiplan hasta que elijas.\n\nVe a **Ajustes → Dispositivos y servicios → Culiplan**, selecciona **Configurar** en cada cuenta y rellena **Usada por**."
     }
   },
   "entity": {

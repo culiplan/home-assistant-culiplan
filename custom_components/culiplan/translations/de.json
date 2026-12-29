@@ -13,10 +13,11 @@
         "description": "Deine Culiplan-Sitzung ist abgelaufen. Klicke auf Senden, um dich erneut zu authentifizieren."
       },
       "account_user": {
-        "title": "Wer nutzt dieses Konto?",
-        "description": "Mit diesem Home Assistant ist bereits ein anderes Culiplan-Konto verknüpft. Wähle, wer dieses Konto nutzt. Diese Person sieht es im Culiplan-Panel.",
+        "title": "Wer nutzt welches Konto?",
+        "description": "Mit diesem Home Assistant ist bereits ein anderes Culiplan-Konto verknüpft. Wähle, wer dieses neue Konto nutzt und wer das erste. Alle sehen im Culiplan-Panel nur ihr eigenes Konto.",
         "data": {
-          "ha_user_id": "Person"
+          "ha_user_id": "Dieses neue Konto",
+          "first_account_user": "Das bereits verknüpfte Konto"
         }
       }
     },
@@ -24,7 +25,7 @@
       "cannot_connect": "Verbindung zu Culiplan nicht möglich",
       "unknown": "Unerwarteter Fehler",
       "mealie_token_required": "Bitte gib ein Mealie-API-Token ein.",
-      "user_has_account": "Diese Person nutzt bereits ein anderes Culiplan-Konto."
+      "same_person": "Wähle zwei verschiedene Personen."
     },
     "abort": {
       "already_configured": "Culiplan ist bereits konfiguriert",
@@ -41,16 +42,13 @@
         },
         "data_description": {
           "advanced_ai": "Cloud-KI ist der Standard. Schalte dies ein, um deinen eigenen API-Schlüssel oder ein lokales Modell zu nutzen.",
-          "ha_user_id": "Die Person, die dieses Konto im Culiplan-Panel sieht. Alle anderen sehen nur ihr eigenes Konto."
+          "ha_user_id": "Die Person, die dieses Konto im Culiplan-Panel sieht. Wählst du hier jemanden, wird die Zuordnung zu einem anderen Konto aufgehoben. Leer lassen für niemand Bestimmtes: Ein einzelnes Konto wird dann von allen im Haushalt genutzt."
         }
       },
       "advanced_ai": {
         "title": "KI-Modus",
         "description": "Wähle, wie die KI-Funktionen von Culiplan laufen.\n\n**Cloud** (Standard): Culiplan führt KI-Anfragen für dich aus. Kostenlos, keine Einrichtung nötig.\n**Eigener Schlüssel**: Dein API-Schlüssel bleibt in Home Assistant und Anfragen gehen direkt an den KI-Anbieter. Culiplan sieht den Schlüssel nie.\n**Lokal**: Anfragen gehen an deinen eigenen Ollama- oder LM-Studio-Server."
       }
-    },
-    "error": {
-      "user_has_account": "Diese Person nutzt bereits ein anderes Culiplan-Konto."
     }
   },
   "issues": {
@@ -68,6 +66,10 @@
           }
         }
       }
+    },
+    "choose_account_users": {
+      "title": "Wähle, wer welches Culiplan-Konto nutzt",
+      "description": "Es ist mehr als ein Culiplan-Konto verknüpft, und bei mindestens einem ist keine Person eingestellt. Diese Person kann das Culiplan-Panel erst öffnen, wenn du das auswählst.\n\nGehe zu **Einstellungen → Geräte & Dienste → Culiplan**, wähle bei jedem Konto **Konfigurieren** und fülle **Genutzt von** aus."
     }
   },
   "entity": {

@@ -6,9 +6,11 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 
-from .const import DOMAIN, MANIFEST_VERSION
+from .const import CONF_HA_USER_ID, DOMAIN, MANIFEST_VERSION
 
 
 def _build_device_info(entry: ConfigEntry) -> DeviceInfo:
@@ -66,3 +68,52 @@ def parse_dt(value: str) -> datetime:
         return datetime.combine(
             date.fromisoformat(value), datetime.min.time(), tzinfo=UTC
         )
+
+
+def enabled_entries(hass: HomeAssistant) -> list[ConfigEntry]:
+    """Return the linked Culiplan accounts that are not disabled, in any state."""
+    return [
+        e for e in hass.config_entries.async_entries(DOMAIN) if e.disabled_by is None
+    ]
+
+
+@callback
+def async_set_account_user(
+    hass: HomeAssistant, entry: ConfigEntry, ha_user_id: str | None
+) -> None:
+    """Set who uses an account; None means nobody in particular.
+
+    A person uses one account, so choosing them here takes them off any other
+    one. That also lets two people swap accounts.
+    """
+    for other in hass.config_entries.async_entries(DOMAIN):
+        current = other.data.get(CONF_HA_USER_ID)
+        wanted = ha_user_id if other.entry_id == entry.entry_id else current
+        if other.entry_id != entry.entry_id and ha_user_id and current == ha_user_id:
+            wanted = None
+        if wanted == current:
+            continue
+        data = {k: v for k, v in other.data.items() if k != CONF_HA_USER_ID}
+        if wanted:
+            data[CONF_HA_USER_ID] = wanted
+        hass.config_entries.async_update_entry(other, data=data)
+    async_update_account_notice(hass)
+
+
+@callback
+def async_update_account_notice(
+    hass: HomeAssistant, removed_entry_id: str | None = None
+) -> None:
+    """Tell administrators when an account still needs a person."""
+    entries = [e for e in enabled_entries(hass) if e.entry_id != removed_entry_id]
+    if len(entries) > 1 and not all(e.data.get(CONF_HA_USER_ID) for e in entries):
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            "choose_account_users",
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="choose_account_users",
+        )
+    else:
+        ir.async_delete_issue(hass, DOMAIN, "choose_account_users")

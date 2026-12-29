@@ -43,10 +43,11 @@
         "description": "Your Culiplan session has expired. Click **Submit** to re-authenticate."
       },
       "account_user": {
-        "title": "Who uses this account?",
-        "description": "Another Culiplan account is already linked to this Home Assistant. Choose the person who uses this one. They will see this account in the Culiplan panel.",
+        "title": "Who uses which account?",
+        "description": "Another Culiplan account is already linked to this Home Assistant. Choose who uses this new account and who uses the first one. Everyone sees only their own account in the Culiplan panel.",
         "data": {
-          "ha_user_id": "Person"
+          "ha_user_id": "This new account",
+          "first_account_user": "The account that was already linked"
         }
       }
     },
@@ -57,7 +58,7 @@
       "mealie_timeout": "The connection to Mealie timed out. Check that Mealie is reachable from Home Assistant.",
       "unknown": "Unexpected error",
       "mealie_token_required": "Please enter a Mealie API token.",
-      "user_has_account": "This person already uses another Culiplan account."
+      "same_person": "Choose two different people."
     },
     "abort": {
       "already_configured": "Culiplan is already configured",
@@ -89,7 +90,7 @@
           "auto_update": "When on (default), Culiplan installs new releases itself and restarts Home Assistant to apply them. Turn off on Core/venv installs where you'd rather restart Home Assistant manually.",
           "advanced_ai": "Cloud AI is the default. Turn this on to switch to your own API key or a local model.",
           "check_for_update": "Checks GitHub for a newer release and lets you update with one click. No HACS or terminal needed.",
-          "ha_user_id": "The person who sees this account in the Culiplan panel. Everyone else sees only their own account."
+          "ha_user_id": "The person who sees this account in the Culiplan panel. Choosing someone here takes them off their other account. Leave empty for nobody in particular: a single account is then shared by the whole home."
         }
       },
       "advanced_ai": {
@@ -148,8 +149,7 @@
       "local_endpoint_unreachable": "Could not reach the local AI endpoint. Check the URL and that the service is running.",
       "local_endpoint_invalid": "The endpoint URL is not valid. Use the format http://host:port (e.g. http://localhost:11434).",
       "update_check_failed": "Could not reach GitHub to check for updates. Check your internet connection and try again.",
-      "update_failed": "The update failed. The previous version has been restored automatically. Check the Home Assistant logs for details.",
-      "user_has_account": "This person already uses another Culiplan account."
+      "update_failed": "The update failed. The previous version has been restored automatically. Check the Home Assistant logs for details."
     },
     "abort": {
       "no_action": "No changes were made.",
@@ -285,6 +285,10 @@
           }
         }
       }
+    },
+    "choose_account_users": {
+      "title": "Choose who uses which Culiplan account",
+      "description": "More than one Culiplan account is linked, and at least one has no person set. That person cannot open the Culiplan panel until you choose.\n\nGo to **Settings → Devices & services → Culiplan**, select **Configure** for each account and fill in **Used by**."
     }
   },
   "entity": {

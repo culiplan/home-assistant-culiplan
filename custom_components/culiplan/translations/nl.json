@@ -13,10 +13,11 @@
         "description": "Jouw Culiplan-sessie is verlopen. Klik op Verzenden om opnieuw te verifiëren."
       },
       "account_user": {
-        "title": "Wie gebruikt dit account?",
-        "description": "Er is al een ander Culiplan-account gekoppeld aan deze Home Assistant. Kies wie dit account gebruikt. Die persoon ziet dit account in het Culiplan-paneel.",
+        "title": "Wie gebruikt welk account?",
+        "description": "Er is al een ander Culiplan-account gekoppeld aan deze Home Assistant. Kies wie dit nieuwe account gebruikt en wie het eerste. Iedereen ziet in het Culiplan-paneel alleen het eigen account.",
         "data": {
-          "ha_user_id": "Persoon"
+          "ha_user_id": "Dit nieuwe account",
+          "first_account_user": "Het account dat al gekoppeld was"
         }
       }
     },
@@ -24,7 +25,7 @@
       "cannot_connect": "Kan geen verbinding maken met Culiplan",
       "unknown": "Onverwachte fout",
       "mealie_token_required": "Vul een Mealie API-token in.",
-      "user_has_account": "Deze persoon gebruikt al een ander Culiplan-account."
+      "same_person": "Kies twee verschillende personen."
     },
     "abort": {
       "already_configured": "Culiplan is al geconfigureerd",
@@ -41,16 +42,13 @@
         },
         "data_description": {
           "advanced_ai": "Cloud AI is de standaard. Zet dit aan om je eigen API-sleutel of een lokaal model te gebruiken.",
-          "ha_user_id": "De persoon die dit account ziet in het Culiplan-paneel. Alle anderen zien alleen hun eigen account."
+          "ha_user_id": "De persoon die dit account ziet in het Culiplan-paneel. Wie je hier kiest, wordt losgemaakt van een eventueel ander account. Laat leeg voor niemand in het bijzonder: één enkel account wordt dan gedeeld door het hele huis."
         }
       },
       "advanced_ai": {
         "title": "AI-modus",
         "description": "Kies hoe de AI-functies van Culiplan werken.\n\n**Cloud** (standaard): Culiplan voert AI-verzoeken voor je uit. Gratis, niets in te stellen.\n**Eigen sleutel**: je API-sleutel blijft in Home Assistant en verzoeken gaan rechtstreeks naar de AI-aanbieder. Culiplan ziet de sleutel nooit.\n**Lokaal**: verzoeken gaan naar je eigen Ollama- of LM Studio-server."
       }
-    },
-    "error": {
-      "user_has_account": "Deze persoon gebruikt al een ander Culiplan-account."
     }
   },
   "issues": {
@@ -68,6 +66,10 @@
           }
         }
       }
+    },
+    "choose_account_users": {
+      "title": "Kies wie welk Culiplan-account gebruikt",
+      "description": "Er is meer dan één Culiplan-account gekoppeld en bij minstens één is geen persoon ingesteld. Die persoon kan het Culiplan-paneel niet openen tot je dit kiest.\n\nGa naar **Instellingen → Apparaten en diensten → Culiplan**, kies **Configureren** bij elk account en vul **Gebruikt door** in."
     }
   },
   "entity": {

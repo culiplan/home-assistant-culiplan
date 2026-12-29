@@ -13,10 +13,11 @@
         "description": "Votre session Culiplan a expiré. Cliquez sur Soumettre pour vous réauthentifier."
       },
       "account_user": {
-        "title": "Qui utilise ce compte ?",
-        "description": "Un autre compte Culiplan est déjà associé à ce Home Assistant. Choisissez la personne qui utilise celui-ci. Elle le verra dans le panneau Culiplan.",
+        "title": "Qui utilise quel compte ?",
+        "description": "Un autre compte Culiplan est déjà lié à ce Home Assistant. Choisissez qui utilise ce nouveau compte et qui utilise le premier. Chacun ne voit que son propre compte dans le panneau Culiplan.",
         "data": {
-          "ha_user_id": "Personne"
+          "ha_user_id": "Ce nouveau compte",
+          "first_account_user": "Le compte déjà lié"
         }
       }
     },
@@ -24,7 +25,7 @@
       "cannot_connect": "Impossible de se connecter à Culiplan",
       "unknown": "Erreur inattendue",
       "mealie_token_required": "Veuillez saisir un jeton d'API Mealie.",
-      "user_has_account": "Cette personne utilise déjà un autre compte Culiplan."
+      "same_person": "Choisissez deux personnes différentes."
     },
     "abort": {
       "already_configured": "Culiplan est déjà configuré",
@@ -41,16 +42,13 @@
         },
         "data_description": {
           "advanced_ai": "L'IA Cloud est le mode par défaut. Activez cette option pour utiliser votre propre clé API ou un modèle local.",
-          "ha_user_id": "La personne qui voit ce compte dans le panneau Culiplan. Les autres ne voient que leur propre compte."
+          "ha_user_id": "La personne qui voit ce compte dans le panneau Culiplan. Si vous choisissez quelqu'un ici, son autre compte ne lui est plus attribué. Laissez vide pour personne en particulier : un compte unique est alors partagé par toute la maison."
         }
       },
       "advanced_ai": {
         "title": "Mode IA",
         "description": "Choisissez comment fonctionnent les fonctions IA de Culiplan.\n\n**Cloud** (par défaut) : Culiplan traite les requêtes IA pour vous. Gratuit, rien à configurer.\n**Votre propre clé** : votre clé API reste dans Home Assistant et les requêtes vont directement au fournisseur d'IA. Culiplan ne voit jamais la clé.\n**Local** : les requêtes vont vers votre propre serveur Ollama ou LM Studio."
       }
-    },
-    "error": {
-      "user_has_account": "Cette personne utilise déjà un autre compte Culiplan."
     }
   },
   "issues": {
@@ -68,6 +66,10 @@
           }
         }
       }
+    },
+    "choose_account_users": {
+      "title": "Choisissez qui utilise quel compte Culiplan",
+      "description": "Plusieurs comptes Culiplan sont liés et au moins un n'a pas de personne définie. Cette personne ne peut pas ouvrir le panneau Culiplan tant que vous n'avez pas choisi.\n\nAllez dans **Paramètres → Appareils et services → Culiplan**, sélectionnez **Configurer** pour chaque compte et remplissez **Utilisé par**."
     }
   },
   "entity": {

@@ -54,7 +54,8 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import aiohttp_client, config_entry_oauth2_flow
 
-from .const import BASE_URL, CONF_HA_USER_ID, DOMAIN, WEB_URL
+from .const import BASE_URL, CONF_HA_USER_ID, WEB_URL
+from .helpers import enabled_entries
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -124,16 +125,15 @@ class CuliplanLaunchView(HomeAssistantView):
                     content_type="application/json",
                     text='{"error": "not_ready", "message": "Culiplan is still starting in Home Assistant. Try again in a moment."}',
                 )
-        if entry is None and self._enabled_entries():
+        if entry is None and enabled_entries(self._hass):
             _LOGGER.info(
-                "[culiplan][launch] More than one account and none is set to "
-                "ha_user_id=%s",
+                "[culiplan][launch] No account is set to ha_user_id=%s",
                 ha_user_id,
             )
             return web.Response(
                 status=503,
                 content_type="application/json",
-                text='{"error": "choose_account", "message": "More than one Culiplan account is linked here, and none of them is set to you. An administrator can choose who uses each account in Settings → Devices & Services → Culiplan → Configure."}',
+                text='{"error": "choose_account", "message": "No Culiplan account here is set to you. An administrator can choose who uses which account in Settings → Devices & Services → Culiplan → Configure."}',
             )
         if entry is None:
             _LOGGER.warning(
@@ -268,26 +268,19 @@ class CuliplanLaunchView(HomeAssistantView):
             await asyncio.sleep(_ENTRY_READY_POLL)
         return True
 
-    def _enabled_entries(self) -> list[ConfigEntry]:
-        """Return the Culiplan entries that are not disabled, in any state."""
-        return [
-            e
-            for e in self._hass.config_entries.async_entries(DOMAIN)
-            if e.disabled_by is None
-        ]
-
     def _entry_for_user(self, ha_user_id: str | None) -> ConfigEntry | None:
         """Pick the enabled Culiplan entry that belongs to this HA user.
 
         Any state counts: the caller waits for a starting or reloading entry
         instead of reporting that the user has no Culiplan account linked.
 
-        A single account is shared by everyone in the home. With more accounts
-        only the one set to this user counts; never fall back to another
-        person's account.
+        A single account is shared by everyone in the home, unless someone chose
+        who uses it: removing the second account must not open the first one to
+        the person who lost theirs. With more accounts only the one set to this
+        user counts; never fall back to another person's account.
         """
-        candidates = self._enabled_entries()
-        if len(candidates) == 1:
+        candidates = enabled_entries(self._hass)
+        if len(candidates) == 1 and not candidates[0].data.get(CONF_HA_USER_ID):
             return candidates[0]
         if not ha_user_id:
             return None

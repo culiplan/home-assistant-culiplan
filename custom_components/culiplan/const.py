@@ -58,10 +58,12 @@ CONF_LOCAL_MODEL = "local_model"
 # OptionsFlow: "Advanced AI settings" toggle
 CONF_ADVANCED_AI = "advanced_ai"
 
+# Home Assistant user who uses this Culiplan account (entry.data). Only set when
+# someone chose it; without it, a single account is shared by the whole home.
+CONF_HA_USER_ID = "ha_user_id"
+
 # Set on entries created by the v0.16.0+ setup flow. Only those entries are
 # eligible for the one-time "Plan your first week" Repairs hint.
-# Home Assistant user who uses this Culiplan account (entry.data)
-CONF_HA_USER_ID = "ha_user_id"
 CONF_FIRST_WEEK_HINT = "first_week_hint"
 
 # binary_sensor added in Phase 2 (tasks 1378 + 1380)

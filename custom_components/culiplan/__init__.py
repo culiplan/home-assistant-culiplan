@@ -38,6 +38,7 @@ from .cooking_services import (
     async_register_cooking_services,
     async_unregister_cooking_services,
 )
+from .helpers import async_update_account_notice
 from .launch_view import CuliplanLaunchView
 from .llm_api import async_register_llm_api, async_unregister_llm_api
 from .services import (
@@ -531,6 +532,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
 
     # v0.16.0: one-time "Plan your first week" hint for new, empty accounts.
+    async_update_account_notice(hass)
     first_week = FirstWeekHint(hass, entry, coordinator)
     await first_week.async_start()
     entry.async_on_unload(first_week.async_stop)
@@ -564,6 +566,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Clean up per-entry state when the integration is removed."""
     await async_forget_first_week(hass, entry.entry_id)
+    async_update_account_notice(hass, removed_entry_id=entry.entry_id)
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
