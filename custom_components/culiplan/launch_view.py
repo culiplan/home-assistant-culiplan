@@ -197,10 +197,19 @@ class CuliplanLaunchView(HomeAssistantView):
                     if resp.status == 401 and "CONNECTION_ENDED" in body:
                         # Disconnected in Culiplan: signing in inside the panel
                         # would not bring the integration back, linking does.
+                        # Offer that now; the token itself only expires later.
+                        entry.async_start_reauth(self._hass)
+                        how = (
+                            "Connect it again to use it here."
+                            if getattr(ha_user, "is_admin", True)
+                            else "Ask an administrator of Home Assistant to connect it again."
+                        )
                         return web.Response(
                             status=503,
                             content_type="application/json",
-                            text='{"error": "token_expired", "message": "Home Assistant was disconnected in Culiplan. Connect it again to use it here."}',
+                            text='{"error": "token_expired", "message": "Home Assistant was disconnected in Culiplan. '
+                            + how
+                            + '"}',
                         )
                     if resp.status in (401, 403):
                         return web.Response(

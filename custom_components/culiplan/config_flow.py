@@ -197,6 +197,9 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
     # migrated in-place — no data shape change, just the entity-registry
     # unique_id format. Idempotent.
     VERSION = 2
+    # 2.2: the calendar and to-do list got a per-entry unique_id as well. A minor
+    # version, so going back to an older release keeps working.
+    MINOR_VERSION = 2
 
     def __init__(self) -> None:
         super().__init__()

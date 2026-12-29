@@ -60,9 +60,14 @@ async def test_without_a_person_nothing_changes(hass, home):
     system = await hass.auth.async_create_system_user("Add-on")
     for context in (home.automation, None, Context(user_id=system.id)):
         assert await async_find_entry_id(hass, context) == "john"
-        assert await async_find_entry_id(hass, context, "ann") == "ann"
-        # The voice command's own account was removed.
-        assert await async_find_entry_id(hass, context, "gone") == "john"
+
+
+async def test_without_a_person_the_first_linked_account_wins(hass, home):
+    """Not the one that happened to start first after a restart."""
+    accounts = hass.data[DOMAIN]
+    accounts["john"] = accounts.pop("john")
+    assert list(accounts) == ["ann", "john"]
+    assert await async_find_entry_id(hass, home.automation) == "john"
 
 
 async def test_own_account_that_is_not_running_is_not_replaced(hass, home):
@@ -116,8 +121,10 @@ async def test_voice_uses_the_speakers_account(hass, home):
         home.clients["john"].async_execute_voice_tool.assert_awaited_once()
         home.clients["ann"].async_execute_voice_tool.assert_not_awaited()
 
+        # A speaker that does not know who is talking: the first linked account.
         await ask.async_handle(_intent(hass, home.automation))
-        home.clients["ann"].async_execute_voice_tool.assert_awaited_once()
+        assert home.clients["john"].async_execute_voice_tool.await_count == 2
+        home.clients["ann"].async_execute_voice_tool.assert_not_awaited()
 
         text = _said(await ask.async_handle(_intent(hass, home.contexts["guest"])))
     assert "geen Culiplan-account aan jou gekoppeld" in text

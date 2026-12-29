@@ -7,9 +7,12 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 ### Fixed
 
 - **Voice commands, services and assistants use your own account when two or more Culiplan accounts are linked.** Until now they used the same account for everybody, so one person could change the pantry or shopping list of the other. Someone without an account of their own is told so. With one shared account nothing changes.
-  Automations and voice speakers that do not know who is talking keep using the same account as before.
+  Automations and voice speakers that do not know who is talking always use the account that was linked first. Until now that could change after every restart.
 - **Disabling or removing one of two accounts no longer takes the Culiplan services away from the other.**
 - **A clear message after disconnecting.** If you disconnect Home Assistant in Culiplan, the panel now says so and offers to connect again, instead of showing a sign-in form.
+- **A second Culiplan account gets its own calendar and shopping list.** Until now only the first linked account had them. Existing calendars, lists, dashboards and automations keep their names.
+- **Connecting again after a disconnect is offered right away.** Home Assistant asked for it only after up to an hour. People who are not an administrator are told to ask one, instead of getting buttons that do nothing for them.
+- **The "Reload integration" button in the panel works.** It always failed.
 
 ## [0.16.6] - Unreleased
 

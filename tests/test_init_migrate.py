@@ -183,3 +183,30 @@ async def test_skips_when_target_uid_already_taken(hass, caplog):
     survivor = registry.async_get(legacy_id)
     assert survivor is not None
     assert survivor.unique_id == f"{DOMAIN}_meals_planned_this_week"
+
+
+@pytest.mark.asyncio
+async def test_calendar_and_list_become_per_account(hass):
+    """v2.1 → v2.2 keeps the entity names and leaves other accounts alone."""
+    from homeassistant.helpers import entity_registry as er
+
+    entry = _make_entry(hass, version=2)
+    other = _make_entry(hass, entry_id="entry-2", version=2)
+    registry = er.async_get(hass)
+    ids = {
+        kind: registry.async_get_or_create(
+            domain=kind,
+            platform=DOMAIN,
+            unique_id=f"{DOMAIN}_{kind}_{key}",
+            config_entry=entry,
+        ).entity_id
+        for kind, key in (("calendar", "current"), ("todo", "default"))
+    }
+
+    assert await async_migrate_entry(hass, other) is True
+    assert registry.async_get(ids["todo"]).unique_id == f"{DOMAIN}_todo_default"
+
+    assert await async_migrate_entry(hass, entry) is True
+    assert registry.async_get(ids["calendar"]).unique_id == "entry-1_calendar_current"
+    assert registry.async_get(ids["todo"]).unique_id == "entry-1_todo_default"
+    assert (entry.version, entry.minor_version) == (2, 2)

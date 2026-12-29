@@ -331,6 +331,7 @@ class TestBackendFailure:
         body = json.loads(resp.text)
         assert body["error"] == "token_expired"  # the panel offers to connect again
         assert "disconnected" in body["message"]
+        entry.async_start_reauth.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_502_on_network_error(self) -> None:

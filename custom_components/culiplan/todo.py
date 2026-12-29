@@ -54,7 +54,7 @@ class CuliplanShoppingList(CoordinatorEntity[CuliplanCoordinator], TodoListEntit
     ) -> None:
         super().__init__(coordinator)
         self._list_id: str = shopping_list["id"]
-        self._attr_unique_id = f"{DOMAIN}_todo_{self._list_id}"
+        self._attr_unique_id = f"{entry.entry_id}_todo_{self._list_id}"
         self._attr_name = shopping_list.get("name", "Shopping List")
         self._attr_device_info = _build_device_info(entry)
 

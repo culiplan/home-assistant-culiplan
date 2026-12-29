@@ -774,16 +774,18 @@ class CuliplanPanel extends HTMLElement {
         domain: "culiplan",
       });
       const list = Array.isArray(entries) ? entries : [];
-      const entry =
-        list.find((e) => e && e.state === "loaded") || list[0] || null;
-      if (!entry || !entry.entry_id) {
+      if (!list.length) {
         this._reconnect();
         return;
       }
-      await this._hass.callWS({
-        type: "config_entries/reload",
-        entry_id: entry.entry_id,
-      });
+      // All accounts: the list does not say which one belongs to this person.
+      for (const entry of list) {
+        if (entry.disabled_by) continue;
+        await this._hass.callApi(
+          "POST",
+          `config/config_entries/entry/${entry.entry_id}/reload`,
+        );
+      }
       this._retry();
     } catch (e) {
       this._logFailure("reload_failed", null, String((e && e.message) || e));
@@ -817,6 +819,9 @@ class CuliplanPanel extends HTMLElement {
    * Returns an array of { label, primary, onClick }.
    */
   _errorActions() {
+    const tryAgain = { label: "Try again", primary: true, onClick: this._retry };
+    // Only an administrator can open the integration page or reload it.
+    if (this._hass?.user?.is_admin === false) return [tryAgain];
     switch (this._errorCode) {
       case "no_entry":
         // Not linked yet → only re-linking helps.
@@ -841,7 +846,7 @@ class CuliplanPanel extends HTMLElement {
         ];
       default:
         // network_error, invalid_response, ha_session, iframe_load, transient.
-        return [{ label: "Try again", primary: true, onClick: this._retry }];
+        return [tryAgain];
     }
   }
 

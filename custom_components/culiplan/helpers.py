@@ -100,20 +100,24 @@ class NoAccountForPersonError(HomeAssistantError):
 
 
 async def async_find_entry_id(
-    hass: HomeAssistant, context: Context | None, default: str | None = None
+    hass: HomeAssistant, context: Context | None
 ) -> str | None:
     """Return the running account to use for a service, voice command or tool.
 
     A known person gets the same account as in the panel, never someone else's.
-    An automation has no person: it keeps using ``default``, or else the first
-    account. System users (Home Assistant itself, add-ons) are not people either.
+    An automation has no person: it uses the running account that was linked
+    first. Not the one that started first: that can differ after every restart.
+    System users (Home Assistant itself, add-ons) are not people either.
     """
     running = hass.data.get(DOMAIN, {})
-    fallback = default if default in running else next(iter(running), None)
+    accounts = enabled_entries(hass)
+    fallback = next(
+        (e.entry_id for e in accounts if e.entry_id in running),
+        next(iter(running), None),
+    )
     user_id = getattr(context, "user_id", None)
     if not fallback or not isinstance(user_id, str):
         return fallback
-    accounts = enabled_entries(hass)
     if len(accounts) == 1 and is_shared(accounts[0]):
         return fallback
     user = await hass.auth.async_get_user(user_id)

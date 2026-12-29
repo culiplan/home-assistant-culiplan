@@ -341,7 +341,7 @@ async def test_prod_shape_yields_exactly_one_calendar_entity(
     assert starts == sorted(starts)
 
     # Stable unique_id — survives coordinator refreshes without re-registering.
-    assert cal.unique_id == "culiplan_calendar_current"
+    assert cal.unique_id == f"{mock_config_entry.entry_id}_calendar_current"
 
 
 # ─── Meals belong to a day, in every time zone ────────────────────────────────

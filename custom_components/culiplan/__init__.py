@@ -417,11 +417,14 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         never appeared.
 
         Only the entries in :data:`_LEGACY_UNIQUE_ID_SUFFIXES` are affected
-        — calendar (keyed on plan_id) and todo (keyed on shopping_list_id)
-        already had per-resource unique IDs and are intentionally left
-        alone. Idempotent: if the entity registry already holds the new
+        here. Idempotent: if the entity registry already holds the new
         form (e.g. fresh install or re-run after a partial migration),
         ``async_update_entity`` is not called.
+
+    v2.1 → v2.2 (v0.16.7)
+        The same for the calendar and the to-do list. Their plan and list ids
+        looked unique, but are "current" and "default" for every account, so
+        the second account got neither.
     """
     if entry.version == 1:
         from homeassistant.helpers import entity_registry as er
@@ -470,6 +473,24 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             entry.entry_id,
             migrated,
         )
+
+    if entry.version == 2 and entry.minor_version < 2:
+        from homeassistant.helpers import entity_registry as er
+
+        registry = er.async_get(hass)
+        for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+            for kind in ("calendar", "todo"):
+                legacy = f"{DOMAIN}_{kind}_"
+                if reg_entry.domain != kind or not reg_entry.unique_id.startswith(
+                    legacy
+                ):
+                    continue
+                new_uid = f"{entry.entry_id}_{kind}_{reg_entry.unique_id.removeprefix(legacy)}"
+                if registry.async_get_entity_id(kind, DOMAIN, new_uid) is None:
+                    registry.async_update_entity(
+                        reg_entry.entity_id, new_unique_id=new_uid
+                    )
+        hass.config_entries.async_update_entry(entry, minor_version=2)
 
     return True
 
@@ -820,12 +841,10 @@ async def _register_intents(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await _do_register(intents_file)
 
 
-async def _async_intent_account(
-    intent_obj: intent.Intent, entry: ConfigEntry
-) -> dict[str, Any] | None:
+async def _async_intent_account(intent_obj: intent.Intent) -> dict[str, Any] | None:
     """Return the running account of the person speaking, or None."""
     hass = intent_obj.hass
-    entry_id = await async_find_entry_id(hass, intent_obj.context, entry.entry_id)
+    entry_id = await async_find_entry_id(hass, intent_obj.context)
     return cast("dict[str, Any] | None", hass.data.get(DOMAIN, {}).get(entry_id))
 
 
@@ -848,7 +867,7 @@ def _make_intent_handler(intent_name: str, entry: ConfigEntry) -> intent.IntentH
             self, intent_obj: intent.Intent
         ) -> intent.IntentResponse:
             try:
-                data = await _async_intent_account(intent_obj, entry)
+                data = await _async_intent_account(intent_obj)
             except NoAccountForPersonError:
                 return _no_account_speech(intent_obj)
             if not data:
@@ -976,7 +995,7 @@ def _make_pantry_add_intent_handler(entry: ConfigEntry) -> intent.IntentHandler:
             self, intent_obj: intent.Intent
         ) -> intent.IntentResponse:
             try:
-                data = await _async_intent_account(intent_obj, entry)
+                data = await _async_intent_account(intent_obj)
             except NoAccountForPersonError:
                 return _no_account_speech(intent_obj)
             if not data:
