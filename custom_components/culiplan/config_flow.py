@@ -51,6 +51,7 @@ from .const import (
     CONF_BYOK_API_KEY,
     CONF_BYOK_PROVIDER,
     CONF_FIRST_WEEK_HINT,
+    CONF_CHOSEN_USERS,
     CONF_HA_USER_ID,
     CONF_LOCAL_ENDPOINT,
     CONF_LOCAL_MODEL,
@@ -63,7 +64,7 @@ from .const import (
     MEALIE_ROLLBACK_WINDOW_SECONDS,
     OAUTH_CLIENT_ID,
 )
-from .helpers import async_set_account_user, enabled_entries
+from .helpers import async_set_account_user, async_share_account, is_shared
 from .ai.key_store import BYOKKeyStore, validate_byok_key
 from .ai.local_ai import (
     LocalAIEndpoint,
@@ -82,10 +83,11 @@ _LOGGER = logging.getLogger(__name__)
 # Sentinel string for the "manual entry" option in the detected-model selector
 _MANUAL_ENTRY = "__manual__"
 
-# Hostnames that are definitively loopback (task-1413)
-# Form field only, never stored.
+# Form fields only, never stored.
 CONF_FIRST_ACCOUNT_USER = "first_account_user"
+CONF_SHARE_ACCOUNT = "share_account"
 
+# Hostnames that are definitively loopback (task-1413)
 _LOOPBACK_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -330,13 +332,12 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
             if ha_user_id == first_user:
                 errors[CONF_HA_USER_ID] = "same_person"
             else:
+                # Applied by async_check_accounts once the account is added:
+                # closing the window halfway must not change anything.
+                chosen = {"new": ha_user_id}
                 if first and first_user:
-                    async_set_account_user(self.hass, first, first_user)
-                # A person uses one account: take them off the one they had.
-                for other in others:
-                    if other.data.get(CONF_HA_USER_ID) == ha_user_id:
-                        async_set_account_user(self.hass, other, None)
-                self._entry_data[CONF_HA_USER_ID] = ha_user_id
+                    chosen[first.entry_id] = first_user
+                self._entry_data[CONF_CHOSEN_USERS] = chosen
                 return await self.async_step_mealie_offer()
 
         selector = await _ha_user_selector(self.hass)
@@ -742,15 +743,18 @@ class MealieOptionsFlow(config_entries.OptionsFlow):
 
         # A home with one shared account has nothing to choose.
         current_user = self.config_entry.data.get(CONF_HA_USER_ID)
+        only_account = len(self.hass.config_entries.async_entries(DOMAIN)) == 1
         user_selector = (
-            await _ha_user_selector(self.hass)
-            if current_user or len(enabled_entries(self.hass)) > 1
-            else None
+            None
+            if is_shared(self.config_entry) and only_account
+            else await _ha_user_selector(self.hass)
         )
 
         if user_input is not None:
             # An emptied field is left out of the answer and means "nobody".
-            if user_selector and user_input.get(CONF_HA_USER_ID) != current_user:
+            if only_account and user_input.get(CONF_SHARE_ACCOUNT):
+                async_share_account(self.hass, self.config_entry)
+            elif user_selector and user_input.get(CONF_HA_USER_ID) != current_user:
                 async_set_account_user(
                     self.hass, self.config_entry, user_input.get(CONF_HA_USER_ID)
                 )
@@ -837,7 +841,11 @@ class MealieOptionsFlow(config_entries.OptionsFlow):
             user_field: Any = vol.Optional(
                 CONF_HA_USER_ID, description={"suggested_value": current_user}
             )
-            schema = {user_field: user_selector, **schema}
+            people: dict[Any, Any] = {user_field: user_selector}
+            if only_account:
+                share_field = vol.Optional(CONF_SHARE_ACCOUNT, default=False)
+                people[share_field] = BooleanSelector()
+            schema = {**people, **schema}
 
         return cast(
             _FlowResult,

@@ -43,7 +43,9 @@ async def test_async_setup_imports_oauth_credential():
     with patch(
         "custom_components.culiplan.async_import_client_credential",
         new=AsyncMock(),
-    ) as mock_import:
+    ) as mock_import, patch(
+        "custom_components.culiplan.async_watch_accounts", new=AsyncMock()
+    ):
         result = await async_setup(hass, {})
     assert result is True
     mock_import.assert_awaited_once()

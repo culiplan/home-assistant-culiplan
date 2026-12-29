@@ -8,6 +8,7 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 
 - **The Culiplan panel opens your own account when two or more Culiplan accounts are linked.** It could open someone else's. When you link a second account, Culiplan now asks who uses which one. With one linked account nothing changes: it is shared by the whole home. Voice commands, services and sensors do not look at the person yet.
   **Already have more than one account linked?** Until you choose, the panel asks for it instead of opening an account. An administrator selects Configure for each account under Settings → Devices & Services → Culiplan and fills in "Used by". A notice in Settings reminds you.
+  If you later remove an account, the one that is left still opens only for its own person. To let everyone use it, turn on "Share with everyone at home" under Configure.
 - **Expiring pantry items are counted.** The expiring sensors and the assistant answers were always empty, because the integration read the wrong field names. The whole pantry is read now, not only the first 100 items. It is read again every 15 minutes, so changes made in the app show up.
 
 ## [0.16.5] - 2026-12-28

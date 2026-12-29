@@ -38,11 +38,13 @@
       "init": {
         "data": {
           "advanced_ai": "Cambiar el modo de IA",
-          "ha_user_id": "Usada por"
+          "ha_user_id": "Usada por",
+          "share_account": "Compartir con toda la casa"
         },
         "data_description": {
           "advanced_ai": "La IA en la nube es el modo predeterminado. Actívalo para usar tu propia clave API o un modelo local.",
-          "ha_user_id": "La persona que ve esta cuenta en el panel de Culiplan. Si eliges a alguien aquí, deja de tener asignada su otra cuenta. Déjalo vacío para nadie en particular: una única cuenta la comparte entonces toda la casa."
+          "ha_user_id": "La persona que ve esta cuenta en el panel de Culiplan. Si eliges a alguien aquí, deja de tener asignada su otra cuenta. Déjalo vacío si no la usa nadie.",
+          "share_account": "Quien abra el panel de Culiplan en este Home Assistant verá entonces esta cuenta."
         }
       },
       "advanced_ai": {
@@ -69,7 +71,7 @@
     },
     "choose_account_users": {
       "title": "Elige quién usa cada cuenta de Culiplan",
-      "description": "Hay más de una cuenta de Culiplan vinculada y al menos una no tiene persona asignada. Esa persona no puede abrir el panel de Culiplan hasta que elijas.\n\nVe a **Ajustes → Dispositivos y servicios → Culiplan**, selecciona **Configurar** en cada cuenta y rellena **Usada por**."
+      "description": "Al menos una cuenta de Culiplan vinculada no tiene persona asignada. Nadie puede abrir esa cuenta en el panel de Culiplan hasta que elijas.\n\nVe a **Ajustes → Dispositivos y servicios → Culiplan**, selecciona **Configurar** en cada cuenta y rellena **Usada por**. ¿Es la única cuenta y la puede usar todo el mundo? Activa entonces **Compartir con toda la casa**."
     }
   },
   "entity": {

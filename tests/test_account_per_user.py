@@ -10,6 +10,7 @@ from http import HTTPStatus
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import config_entry_oauth2_flow, issue_registry as ir
 from homeassistant.setup import async_setup_component
@@ -20,10 +21,17 @@ from custom_components.culiplan.config_flow import (
     MealieOptionsFlow,
 )
 from custom_components.culiplan.const import CONF_HA_USER_ID, DOMAIN
-from custom_components.culiplan.helpers import async_update_account_notice
+from custom_components.culiplan.helpers import (
+    async_set_account_user,
+    async_watch_accounts,
+)
 from custom_components.culiplan.launch_view import CuliplanLaunchView
 
 FLOW = "custom_components.culiplan.config_flow.OAuth2FlowHandler"
+
+
+async def _shown(result):
+    return result
 
 
 async def _link(hass, client, no_auth, account_id: str) -> dict:
@@ -85,10 +93,28 @@ async def test_accounts_are_tied_to_people(
     refused = await (await client.post(url, json=same)).json()
     assert refused["errors"] == {CONF_HA_USER_ID: "same_person"}
     people = {**same, "first_account_user": hass_admin_user.id}
+
+    # Going on, but closing the window before the account is added.
+    with patch(
+        f"{FLOW}.async_step_mealie_offer",
+        lambda self: _shown(self.async_show_form(step_id="mealie_offer")),
+    ):
+        halfway = await (await client.post(url, json=people)).json()
+    assert halfway["step_id"] == "mealie_offer"
+    assert (await client.delete(url)).status == HTTPStatus.OK
+    assert CuliplanLaunchView(hass)._entry_for_user("kitchen-tablet") is entry
+    assert CONF_HA_USER_ID not in entry.data
+
+    second = await _link(hass, client, no_auth, "account-2")
+    url = f"/api/config/config_entries/flow/{second['flow_id']}"
     with patch("custom_components.culiplan.async_setup_entry", return_value=True):
         done = await (await client.post(url, json=people)).json()
     assert done["type"] == "create_entry", done
 
+    assert "chosen_users" not in done["result"].get("data", {})
+    assert all(
+        "chosen_users" not in e.data for e in hass.config_entries.async_entries(DOMAIN)
+    )
     view = CuliplanLaunchView(hass)
     assert view._entry_for_user(hass_admin_user.id).unique_id == "account-1"
     assert view._entry_for_user(partner.id).unique_id == "account-2"
@@ -140,6 +166,8 @@ async def test_two_people_can_swap_accounts(hass):
     a = _entry(hass, ha_user_id="john", token={"access_token": "t"})
     b = _entry(hass, ha_user_id="partner")
     await hass.auth.async_create_user("John")
+    with patch.object(hass.auth, "async_get_user", AsyncMock()):
+        await async_watch_accounts(hass)
     view = CuliplanLaunchView(hass)
 
     form = await _settings(hass, a).async_step_init()
@@ -152,32 +180,95 @@ async def test_two_people_can_swap_accounts(hass):
 
     await _settings(hass, b).async_step_init({CONF_HA_USER_ID: "john"})
     assert view._entry_for_user("john") is b
-    assert a.data == {"token": {"access_token": "t"}, CONF_HA_USER_ID: "partner"}
+    assert a.data[CONF_HA_USER_ID] == "partner"
+    assert a.data["token"] == {"access_token": "t"}
     assert _notice(hass) is None
 
 
 @pytest.mark.asyncio
 async def test_removing_an_account_does_not_open_the_other_one(hass):
     """The person who lost their account must not get someone else's."""
-    entry = _entry(hass, ha_user_id="john")
+    john = await hass.auth.async_create_user("John")
+    a = _entry(hass, ha_user_id=john.id)
+    b = _entry(hass)
+    await async_watch_accounts(hass)
     view = CuliplanLaunchView(hass)
-    assert view._entry_for_user("partner") is None
-    assert view._entry_for_user("john") is entry
+    assert _notice(hass)
 
-    # An administrator can share it with the whole home by emptying the field.
-    await hass.auth.async_create_user("John")
-    await _settings(hass, entry).async_step_init({})
-    assert view._entry_for_user("partner") is entry
+    await hass.config_entries.async_remove(a.entry_id)
+    assert view._entry_for_user(john.id) is None
+    assert view._entry_for_user("partner") is None
+    assert _notice(hass)
+
+    # Saving other settings changes nothing; sharing is a clear choice.
+    form = await _settings(hass, b).async_step_init()
+    assert "share_account" in form["data_schema"].schema
+    await _settings(hass, b).async_step_init({"share_account": False})
+    assert view._entry_for_user("partner") is None
+    await _settings(hass, b).async_step_init({"share_account": True})
+    assert view._entry_for_user("partner") is b
+    assert _notice(hass) is None
 
 
 @pytest.mark.asyncio
-async def test_notice_ignores_a_removed_account(hass):
-    _entry(hass)
-    gone = _entry(hass)
-    async_update_account_notice(hass)
-    assert _notice(hass)
-    async_update_account_notice(hass, removed_entry_id=gone.entry_id)
+async def test_two_old_accounts_where_nobody_chose(hass):
+    a, b = _entry(hass), _entry(hass)
+    await async_watch_accounts(hass)
+    await hass.config_entries.async_remove(a.entry_id)
+    assert CuliplanLaunchView(hass)._entry_for_user("john") is None
+    assert b.data == {"personal": True}
+
+
+@pytest.mark.asyncio
+async def test_disabling_an_account_does_not_open_the_other_one(hass):
+    john = await hass.auth.async_create_user("John")
+    a = _entry(hass, ha_user_id=john.id)
+    b = _entry(hass)
+    a.mock_state(hass, ConfigEntryState.LOADED)
+    hass.config.components.add(DOMAIN)
+    await async_watch_accounts(hass)
+    view = CuliplanLaunchView(hass)
+    with patch("custom_components.culiplan.async_unload_entry", return_value=True):
+        await hass.config_entries.async_set_disabled_by(
+            a.entry_id, ConfigEntryDisabler.USER
+        )
+    assert view._entry_for_user(john.id) is None
+    # Choosing someone for the account that is on clears the notice.
+    async_set_account_user(hass, b, "partner")
+    assert view._entry_for_user("partner") is b
     assert _notice(hass) is None
+
+
+@pytest.mark.asyncio
+async def test_disabling_the_account_without_a_person_clears_the_notice(hass):
+    john = await hass.auth.async_create_user("John")
+    _entry(hass, ha_user_id=john.id)
+    b = _entry(hass)
+    b.mock_state(hass, ConfigEntryState.LOADED)
+    hass.config.components.add(DOMAIN)
+    await async_watch_accounts(hass)
+    assert _notice(hass)
+    with patch("custom_components.culiplan.async_unload_entry", return_value=True):
+        await hass.config_entries.async_set_disabled_by(
+            b.entry_id, ConfigEntryDisabler.USER
+        )
+        await hass.async_block_till_done()
+    assert _notice(hass) is None
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_home_assistant_user_leaves_nobody(hass):
+    john = await hass.auth.async_create_user("John")
+    gone_before = _entry(hass, ha_user_id="deleted-while-culiplan-was-off")
+    entry = _entry(hass, ha_user_id=john.id)
+    await async_watch_accounts(hass)
+    assert CONF_HA_USER_ID not in gone_before.data
+    assert entry.data[CONF_HA_USER_ID] == john.id
+
+    await hass.auth.async_remove_user(john)
+    await hass.async_block_till_done()
+    assert entry.data == {"personal": True}
+    assert _notice(hass)
 
 
 @pytest.mark.asyncio

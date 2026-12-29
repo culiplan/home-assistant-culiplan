@@ -38,11 +38,13 @@
       "init": {
         "data": {
           "advanced_ai": "Changer le mode IA",
-          "ha_user_id": "Utilisé par"
+          "ha_user_id": "Utilisé par",
+          "share_account": "Partager avec toute la maison"
         },
         "data_description": {
           "advanced_ai": "L'IA Cloud est le mode par défaut. Activez cette option pour utiliser votre propre clé API ou un modèle local.",
-          "ha_user_id": "La personne qui voit ce compte dans le panneau Culiplan. Si vous choisissez quelqu'un ici, son autre compte ne lui est plus attribué. Laissez vide pour personne en particulier : un compte unique est alors partagé par toute la maison."
+          "ha_user_id": "La personne qui voit ce compte dans le panneau Culiplan. Si vous choisissez quelqu'un ici, son autre compte ne lui est plus attribué. Laissez vide si personne ne l'utilise.",
+          "share_account": "Toute personne qui ouvre le panneau Culiplan dans ce Home Assistant voit alors ce compte."
         }
       },
       "advanced_ai": {
@@ -69,7 +71,7 @@
     },
     "choose_account_users": {
       "title": "Choisissez qui utilise quel compte Culiplan",
-      "description": "Plusieurs comptes Culiplan sont liés et au moins un n'a pas de personne définie. Cette personne ne peut pas ouvrir le panneau Culiplan tant que vous n'avez pas choisi.\n\nAllez dans **Paramètres → Appareils et services → Culiplan**, sélectionnez **Configurer** pour chaque compte et remplissez **Utilisé par**."
+      "description": "Au moins un compte Culiplan lié n'a pas de personne définie. Personne ne peut ouvrir ce compte dans le panneau Culiplan tant que vous n'avez pas choisi.\n\nAllez dans **Paramètres → Appareils et services → Culiplan**, sélectionnez **Configurer** pour chaque compte et remplissez **Utilisé par**. C'est le seul compte et tout le monde doit l'utiliser ? Activez alors **Partager avec toute la maison**."
     }
   },
   "entity": {

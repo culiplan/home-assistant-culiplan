@@ -5,12 +5,24 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from typing import Any
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.auth import EVENT_USER_REMOVED
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+)
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import CONF_HA_USER_ID, DOMAIN, MANIFEST_VERSION
+from .const import (
+    CONF_CHOSEN_USERS,
+    CONF_HA_USER_ID,
+    CONF_PERSONAL,
+    DOMAIN,
+    MANIFEST_VERSION,
+)
 
 
 def _build_device_info(entry: ConfigEntry) -> DeviceInfo:
@@ -77,36 +89,78 @@ def enabled_entries(hass: HomeAssistant) -> list[ConfigEntry]:
     ]
 
 
+def is_shared(entry: ConfigEntry) -> bool:
+    """True if the whole home uses this account."""
+    return not entry.data.get(CONF_PERSONAL) and not entry.data.get(CONF_HA_USER_ID)
+
+
+@callback
+def _async_store_person(
+    hass: HomeAssistant, entry: ConfigEntry, ha_user_id: str | None, personal: bool
+) -> None:
+    data = {
+        k: v
+        for k, v in entry.data.items()
+        if k not in (CONF_HA_USER_ID, CONF_PERSONAL, CONF_CHOSEN_USERS)
+    }
+    if ha_user_id:
+        data[CONF_HA_USER_ID] = ha_user_id
+    if personal:
+        data[CONF_PERSONAL] = True
+    if data != entry.data:
+        hass.config_entries.async_update_entry(entry, data=data)
+
+
 @callback
 def async_set_account_user(
     hass: HomeAssistant, entry: ConfigEntry, ha_user_id: str | None
 ) -> None:
-    """Set who uses an account; None means nobody in particular.
+    """Set who uses an account; None means nobody, not everybody.
 
     A person uses one account, so choosing them here takes them off any other
     one. That also lets two people swap accounts.
     """
-    for other in hass.config_entries.async_entries(DOMAIN):
-        current = other.data.get(CONF_HA_USER_ID)
-        wanted = ha_user_id if other.entry_id == entry.entry_id else current
-        if other.entry_id != entry.entry_id and ha_user_id and current == ha_user_id:
-            wanted = None
-        if wanted == current:
-            continue
-        data = {k: v for k, v in other.data.items() if k != CONF_HA_USER_ID}
-        if wanted:
-            data[CONF_HA_USER_ID] = wanted
-        hass.config_entries.async_update_entry(other, data=data)
-    async_update_account_notice(hass)
+    if ha_user_id:
+        for other in hass.config_entries.async_entries(DOMAIN):
+            if (
+                other.entry_id != entry.entry_id
+                and other.data.get(CONF_HA_USER_ID) == ha_user_id
+            ):
+                _async_store_person(hass, other, None, personal=True)
+    _async_store_person(hass, entry, ha_user_id, personal=True)
 
 
 @callback
-def async_update_account_notice(
-    hass: HomeAssistant, removed_entry_id: str | None = None
-) -> None:
-    """Tell administrators when an account still needs a person."""
-    entries = [e for e in enabled_entries(hass) if e.entry_id != removed_entry_id]
-    if len(entries) > 1 and not all(e.data.get(CONF_HA_USER_ID) for e in entries):
+def async_share_account(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Open an account to the whole home."""
+    _async_store_person(hass, entry, None, personal=False)
+
+
+@callback
+def async_check_accounts(hass: HomeAssistant) -> None:
+    """Keep the people and the notice right after any change to the accounts."""
+    entries = hass.config_entries.async_entries(DOMAIN)
+    for entry in entries:
+        for entry_id, ha_user_id in entry.data.get(CONF_CHOSEN_USERS, {}).items():
+            # "new" is the account being added: it had no id yet in the form.
+            chosen = (
+                entry
+                if entry_id == "new"
+                else hass.config_entries.async_get_entry(entry_id)
+            )
+            if chosen:
+                async_set_account_user(hass, chosen, ha_user_id)
+    # From the second account on nothing is shared by itself. The mark stays when
+    # an account is removed: what is left may be someone else's.
+    if len(entries) > 1:
+        for entry in entries:
+            if is_shared(entry):
+                async_set_account_user(hass, entry, None)
+
+    if any(
+        not is_shared(e) and not e.data.get(CONF_HA_USER_ID)
+        for e in enabled_entries(hass)
+    ):
         ir.async_create_issue(
             hass,
             DOMAIN,
@@ -117,3 +171,31 @@ def async_update_account_notice(
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, "choose_account_users")
+
+
+async def async_watch_accounts(hass: HomeAssistant) -> None:
+    """Check the accounts now and whenever an account or a person changes."""
+
+    @callback
+    def _account_changed(_change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry.domain == DOMAIN:
+            async_check_accounts(hass)
+
+    @callback
+    def _forget_user(ha_user_id: str) -> None:
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.data.get(CONF_HA_USER_ID) == ha_user_id:
+                async_set_account_user(hass, entry, None)
+
+    @callback
+    def _user_removed(event: Event) -> None:
+        _forget_user(event.data["user_id"])
+
+    # Culiplan stays loaded until Home Assistant stops, so neither is undone.
+    async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _account_changed)
+    hass.bus.async_listen(EVENT_USER_REMOVED, _user_removed)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        user_id = entry.data.get(CONF_HA_USER_ID)
+        if user_id and await hass.auth.async_get_user(user_id) is None:
+            _forget_user(user_id)
+    async_check_accounts(hass)

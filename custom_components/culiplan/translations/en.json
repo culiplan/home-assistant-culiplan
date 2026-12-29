@@ -81,7 +81,8 @@
           "advanced_ai": "Change AI mode",
           "check_for_update": "Check for updates",
           "rollback": "Roll back Mealie import (available within 24 hours of import)",
-          "ha_user_id": "Used by"
+          "ha_user_id": "Used by",
+          "share_account": "Share with everyone at home"
         },
         "data_description": {
           "expiry_days": "How far ahead the daily expiring-pantry sensor counts (1–30 days, default 3).",
@@ -90,7 +91,8 @@
           "auto_update": "When on (default), Culiplan installs new releases itself and restarts Home Assistant to apply them. Turn off on Core/venv installs where you'd rather restart Home Assistant manually.",
           "advanced_ai": "Cloud AI is the default. Turn this on to switch to your own API key or a local model.",
           "check_for_update": "Checks GitHub for a newer release and lets you update with one click. No HACS or terminal needed.",
-          "ha_user_id": "The person who sees this account in the Culiplan panel. Choosing someone here takes them off their other account. Leave empty for nobody in particular: a single account is then shared by the whole home."
+          "ha_user_id": "The person who sees this account in the Culiplan panel. Choosing someone here takes them off their other account. Leave empty for nobody.",
+          "share_account": "Everyone who opens the Culiplan panel in this Home Assistant then sees this account."
         }
       },
       "advanced_ai": {
@@ -288,7 +290,7 @@
     },
     "choose_account_users": {
       "title": "Choose who uses which Culiplan account",
-      "description": "More than one Culiplan account is linked, and at least one has no person set. That person cannot open the Culiplan panel until you choose.\n\nGo to **Settings → Devices & services → Culiplan**, select **Configure** for each account and fill in **Used by**."
+      "description": "No person is set for at least one linked Culiplan account. Nobody can open that account in the Culiplan panel until you choose.\n\nGo to **Settings → Devices & services → Culiplan**, select **Configure** for each account and fill in **Used by**. Is it the only account and should everyone use it? Then turn on **Share with everyone at home**."
     }
   },
   "entity": {

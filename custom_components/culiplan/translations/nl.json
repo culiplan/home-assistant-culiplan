@@ -38,11 +38,13 @@
       "init": {
         "data": {
           "advanced_ai": "AI-modus wijzigen",
-          "ha_user_id": "Gebruikt door"
+          "ha_user_id": "Gebruikt door",
+          "share_account": "Delen met iedereen in huis"
         },
         "data_description": {
           "advanced_ai": "Cloud AI is de standaard. Zet dit aan om je eigen API-sleutel of een lokaal model te gebruiken.",
-          "ha_user_id": "De persoon die dit account ziet in het Culiplan-paneel. Wie je hier kiest, wordt losgemaakt van een eventueel ander account. Laat leeg voor niemand in het bijzonder: één enkel account wordt dan gedeeld door het hele huis."
+          "ha_user_id": "De persoon die dit account ziet in het Culiplan-paneel. Wie je hier kiest, wordt losgemaakt van een eventueel ander account. Laat leeg voor niemand.",
+          "share_account": "Iedereen die het Culiplan-paneel in deze Home Assistant opent, ziet dan dit account."
         }
       },
       "advanced_ai": {
@@ -69,7 +71,7 @@
     },
     "choose_account_users": {
       "title": "Kies wie welk Culiplan-account gebruikt",
-      "description": "Er is meer dan één Culiplan-account gekoppeld en bij minstens één is geen persoon ingesteld. Die persoon kan het Culiplan-paneel niet openen tot je dit kiest.\n\nGa naar **Instellingen → Apparaten en diensten → Culiplan**, kies **Configureren** bij elk account en vul **Gebruikt door** in."
+      "description": "Bij minstens één gekoppeld Culiplan-account is geen persoon ingesteld. Niemand kan dat account openen in het Culiplan-paneel tot je iemand kiest.\n\nGa naar **Instellingen → Apparaten en diensten → Culiplan**, kies **Configureren** bij elk account en vul **Gebruikt door** in. Is het het enige account en mag iedereen het gebruiken? Zet dan **Delen met iedereen in huis** aan."
     }
   },
   "entity": {

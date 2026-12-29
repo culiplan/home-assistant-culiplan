@@ -58,9 +58,15 @@ CONF_LOCAL_MODEL = "local_model"
 # OptionsFlow: "Advanced AI settings" toggle
 CONF_ADVANCED_AI = "advanced_ai"
 
-# Home Assistant user who uses this Culiplan account (entry.data). Only set when
-# someone chose it; without it, a single account is shared by the whole home.
+# Home Assistant user who uses this Culiplan account (entry.data).
 CONF_HA_USER_ID = "ha_user_id"
+# True once an account belongs to one person (entry.data): someone was chosen, or
+# the home had a second account. Without a person it then opens for nobody. An
+# account without this mark is shared by the whole home.
+CONF_PERSONAL = "personal"
+# People chosen while linking an account, applied once it is really added
+# (entry.data of the new account, removed right after).
+CONF_CHOSEN_USERS = "chosen_users"
 
 # Set on entries created by the v0.16.0+ setup flow. Only those entries are
 # eligible for the one-time "Plan your first week" Repairs hint.

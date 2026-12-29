@@ -55,7 +55,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import aiohttp_client, config_entry_oauth2_flow
 
 from .const import BASE_URL, CONF_HA_USER_ID, WEB_URL
-from .helpers import enabled_entries
+from .helpers import enabled_entries, is_shared
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -274,13 +274,12 @@ class CuliplanLaunchView(HomeAssistantView):
         Any state counts: the caller waits for a starting or reloading entry
         instead of reporting that the user has no Culiplan account linked.
 
-        A single account is shared by everyone in the home, unless someone chose
-        who uses it: removing the second account must not open the first one to
-        the person who lost theirs. With more accounts only the one set to this
-        user counts; never fall back to another person's account.
+        A single shared account opens for everyone in the home. Otherwise only
+        the one set to this user counts: an account that is left over after the
+        other was removed is not shared, so never fall back to it.
         """
         candidates = enabled_entries(self._hass)
-        if len(candidates) == 1 and not candidates[0].data.get(CONF_HA_USER_ID):
+        if len(candidates) == 1 and is_shared(candidates[0]):
             return candidates[0]
         if not ha_user_id:
             return None
