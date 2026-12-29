@@ -2,7 +2,7 @@
 
 All notable changes to the Culiplan Home Assistant integration are documented here. Format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
-## [0.16.7] - Unreleased
+## [0.16.7] - 2026-12-29
 
 ### Fixed
 
@@ -14,11 +14,13 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 - **Connecting again after a disconnect is offered right away.** Home Assistant asked for it only after up to an hour. People who are not an administrator are told to ask one, instead of getting buttons that do nothing for them.
 - **The "Reload integration" button in the panel works.** It always failed.
 
-## [0.16.6] - Unreleased
+## [0.16.6] - 2026-12-29
+
+Not released separately: these changes are part of 0.16.7.
 
 ### Fixed
 
-- **The Culiplan panel opens your own account when two or more Culiplan accounts are linked.** It could open someone else's. When you link a second account, Culiplan now asks who uses which one. With one linked account nothing changes: it is shared by the whole home. Voice commands, services and sensors do not look at the person yet.
+- **The Culiplan panel opens your own account when two or more Culiplan accounts are linked.** It could open someone else's. When you link a second account, Culiplan now asks who uses which one. With one linked account nothing changes: it is shared by the whole home.
   **Already have more than one account linked, also if one of them is disabled?** Until you choose, the panel asks for it instead of opening an account. An administrator selects Configure for each account under Settings → Devices & Services → Culiplan and fills in "Used by". A notice in Settings reminds you.
   If you later remove an account, the one that is left still opens only for its own person. To let everyone use it, turn on "Share with everyone at home" under Configure.
 - **Expiring pantry items are counted.** The expiring sensors and the assistant answers were always empty, because the integration read the wrong field names. The whole pantry is read now, not only the first 100 items. It is read again every 15 minutes, so changes made in the app show up.
