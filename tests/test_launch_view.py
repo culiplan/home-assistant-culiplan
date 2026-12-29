@@ -288,6 +288,51 @@ class TestBackendFailure:
         assert "tok_secret" not in resp.text
 
     @pytest.mark.asyncio
+    async def test_disconnected_in_culiplan_asks_to_connect_again(self) -> None:
+        """Disconnected in Culiplan is not an ordinary rejected sign-in."""
+        entry = _make_entry(ha_user_id="user-abc")
+        view = _make_view([entry])
+        req = _make_request(ha_user_id="user-abc")
+
+        mock_implementation = MagicMock()
+        mock_session = AsyncMock()
+        mock_session.token = {"access_token": "tok_secret"}
+        mock_session.async_ensure_token_valid = AsyncMock()
+
+        mock_resp = AsyncMock()
+        mock_resp.status = 401
+        mock_resp.__aenter__ = AsyncMock(return_value=mock_resp)
+        mock_resp.__aexit__ = AsyncMock(return_value=False)
+        mock_resp.text = AsyncMock(return_value='{"code": "CONNECTION_ENDED"}')
+
+        mock_client = AsyncMock()
+        mock_client.post = MagicMock(return_value=mock_resp)
+
+        with (
+            patch(
+                "custom_components.culiplan.launch_view.config_entry_oauth2_flow"
+                ".async_get_config_entry_implementation",
+                new=AsyncMock(return_value=mock_implementation),
+            ),
+            patch(
+                "custom_components.culiplan.launch_view.config_entry_oauth2_flow"
+                ".OAuth2Session",
+                return_value=mock_session,
+            ),
+            patch(
+                "custom_components.culiplan.launch_view.aiohttp_client"
+                ".async_get_clientsession",
+                return_value=mock_client,
+            ),
+        ):
+            resp = await view.get(req)
+
+        assert resp.status == 503
+        body = json.loads(resp.text)
+        assert body["error"] == "token_expired"  # the panel offers to connect again
+        assert "disconnected" in body["message"]
+
+    @pytest.mark.asyncio
     async def test_502_on_network_error(self) -> None:
         """502 JSON when a network exception occurs during backend exchange."""
         entry = _make_entry(ha_user_id="user-abc")

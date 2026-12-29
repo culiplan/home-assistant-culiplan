@@ -194,6 +194,14 @@ class CuliplanLaunchView(HomeAssistantView):
                     # user can still sign in directly, so the panel falls back to
                     # the in-app login. Any other status is a backend-side problem
                     # (5xx, Redis down) where retrying shortly is the right move.
+                    if resp.status == 401 and "CONNECTION_ENDED" in body:
+                        # Disconnected in Culiplan: signing in inside the panel
+                        # would not bring the integration back, linking does.
+                        return web.Response(
+                            status=503,
+                            content_type="application/json",
+                            text='{"error": "token_expired", "message": "Home Assistant was disconnected in Culiplan. Connect it again to use it here."}',
+                        )
                     if resp.status in (401, 403):
                         return web.Response(
                             status=502,
