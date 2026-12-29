@@ -225,6 +225,10 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             _LOGGER.error("Failed to refresh shopping lists: %s", err)
 
+    async def async_refresh_pantry(self) -> None:
+        """Read only the pantry again; the rest of the state stays as it is."""
+        await self._refresh_pantry()
+
     async def _refresh_pantry(self) -> None:
         try:
             pantry_items = await self.client.async_get_pantry_items()

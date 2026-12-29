@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 import logging
 from pathlib import Path
 from typing import Any, cast
@@ -22,6 +23,7 @@ from homeassistant.helpers import (
     config_validation as cv,
     intent,
 )
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .api import CuliplanApiClient
@@ -97,6 +99,8 @@ _STALE_RESOURCE_URL_PREFIXES: tuple[str, ...] = (
 
 # Sidebar panel path — kept module-level so register/unregister refer to the same name.
 PANEL_URL_PATH = "culiplan"
+
+PANTRY_POLL_INTERVAL = timedelta(minutes=15)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -461,6 +465,19 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+def _start_pantry_poll(
+    hass: HomeAssistant, entry: ConfigEntry, coordinator: CuliplanCoordinator
+) -> None:
+    """Read the pantry now and then: Culiplan does not push its changes."""
+
+    async def _async_poll(_now: datetime) -> None:
+        await coordinator.async_refresh_pantry()
+
+    entry.async_on_unload(
+        async_track_time_interval(hass, _async_poll, PANTRY_POLL_INTERVAL)
+    )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Culiplan from a config entry."""
     implementation = (
@@ -519,6 +536,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     coordinator = CuliplanCoordinator(hass, client, entry)
     await coordinator.async_config_entry_first_refresh()
     await coordinator.async_start()
+    _start_pantry_poll(hass, entry, coordinator)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "client": client,

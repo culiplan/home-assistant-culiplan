@@ -2,9 +2,18 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
+
+from custom_components.culiplan.const import DOMAIN
+from custom_components.culiplan import PANTRY_POLL_INTERVAL, _start_pantry_poll
 
 from custom_components.culiplan.coordinator import (
     CuliplanCoordinator,
@@ -601,3 +610,22 @@ async def test_reconnect_loop_breaks_on_stop(coordinator):
         await _asyncio.wait_for(captured["task"], timeout=2.0)
 
     assert coordinator._connected is False
+
+
+@pytest.mark.asyncio
+async def test_pantry_is_read_again_until_unload(hass):
+    """Pantry changes are not pushed, so the expiring count would stay old."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    coordinator = MagicMock(async_refresh_pantry=AsyncMock())
+    _start_pantry_poll(hass, entry, coordinator)
+
+    later = dt_util.utcnow() + PANTRY_POLL_INTERVAL + timedelta(seconds=1)
+    async_fire_time_changed(hass, later)
+    await hass.async_block_till_done()
+    coordinator.async_refresh_pantry.assert_awaited_once()
+
+    [stop] = entry._on_unload
+    stop()
+    async_fire_time_changed(hass, later + PANTRY_POLL_INTERVAL)
+    await hass.async_block_till_done()
+    coordinator.async_refresh_pantry.assert_awaited_once()
