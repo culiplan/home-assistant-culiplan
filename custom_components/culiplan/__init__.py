@@ -40,7 +40,7 @@ from .cooking_services import (
     async_register_cooking_services,
     async_unregister_cooking_services,
 )
-from .helpers import async_watch_accounts
+from .helpers import NoAccountForPersonError, async_find_entry_id, async_watch_accounts
 from .launch_view import CuliplanLaunchView
 from .llm_api import async_register_llm_api, async_unregister_llm_api
 from .services import (
@@ -160,6 +160,14 @@ _PANTRY_ADD_INTENT = "CuliplanAddToPantry"
 # ("Added milk to your fridge"); the backend's own speakable string is
 # location-agnostic ("Added milk to your pantry") and is used as fallback
 # for any language not listed here. Keys mirror PANTRY_LOCATIONS.
+_NO_ACCOUNT_SPEECH: dict[str, str] = {
+    "en": "There is no Culiplan account set to you in this home. An administrator can choose who uses which account in the Culiplan settings.",
+    "nl": "Er is in dit huis geen Culiplan-account aan jou gekoppeld. Een beheerder kan in de Culiplan-instellingen kiezen wie welk account gebruikt.",
+    "de": "In diesem Zuhause ist dir kein Culiplan-Konto zugeordnet. Ein Administrator kann in den Culiplan-Einstellungen wählen, wer welches Konto nutzt.",
+    "fr": "Aucun compte Culiplan ne vous est attribué dans cette maison. Un administrateur peut choisir qui utilise quel compte dans les paramètres de Culiplan.",
+    "es": "No tienes ninguna cuenta de Culiplan asignada en esta casa. Un administrador puede elegir quién usa cada cuenta en los ajustes de Culiplan.",
+}
+
 _PANTRY_ADD_SPEECH: dict[str, tuple[str, dict[str, str]]] = {
     "en": (
         "Added {item} to your {location}.",
@@ -568,9 +576,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await _async_register_sidebar_panel(hass)
     await _async_register_lovelace_resources(hass)
     entry.async_on_unload(coordinator.async_stop)
-    entry.async_on_unload(lambda: async_unregister_services(hass))
-    entry.async_on_unload(lambda: async_unregister_cooking_services(hass))
-    entry.async_on_unload(lambda: async_unregister_llm_api(hass))
     # Reload the entry when OptionsFlow saves so the new ai_mode / pantry
     # windows / debug toggle take effect without requiring the user to
     # disable+enable the integration. Equivalent to OptionsFlowWithReload
@@ -677,7 +682,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id)
-        async_unregister_services(hass)
+        # Another account may still need them.
+        if not hass.data[DOMAIN]:
+            async_unregister_services(hass)
+            async_unregister_cooking_services(hass)
+            async_unregister_llm_api(hass)
 
         # Remove sidebar panel only when the *last* config entry is unloaded;
         # if other entries remain, keep the panel so they keep working.
@@ -811,6 +820,20 @@ async def _register_intents(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await _do_register(intents_file)
 
 
+async def _async_intent_account(
+    intent_obj: intent.Intent, entry: ConfigEntry
+) -> dict[str, Any] | None:
+    """Return the running account of the person speaking, or None."""
+    hass = intent_obj.hass
+    entry_id = await async_find_entry_id(hass, intent_obj.context, entry.entry_id)
+    return cast("dict[str, Any] | None", hass.data.get(DOMAIN, {}).get(entry_id))
+
+
+def _no_account_speech(intent_obj: intent.Intent) -> intent.IntentResponse:
+    lang = _intent_language(intent_obj)
+    return _speech(intent_obj, _NO_ACCOUNT_SPEECH.get(lang, _NO_ACCOUNT_SPEECH["en"]))
+
+
 def _make_intent_handler(intent_name: str, entry: ConfigEntry) -> intent.IntentHandler:
     """Return an IntentHandler for a single Culiplan intent.
 
@@ -824,7 +847,10 @@ def _make_intent_handler(intent_name: str, entry: ConfigEntry) -> intent.IntentH
         async def async_handle(
             self, intent_obj: intent.Intent
         ) -> intent.IntentResponse:
-            data = intent_obj.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+            try:
+                data = await _async_intent_account(intent_obj, entry)
+            except NoAccountForPersonError:
+                return _no_account_speech(intent_obj)
             if not data:
                 return _speech(intent_obj, "Culiplan is not connected.")
             client: CuliplanApiClient = data["client"]
@@ -904,6 +930,7 @@ def _make_cooking_intent_handler(
                     service_name,
                     service_data,
                     blocking=True,
+                    context=intent_obj.context,
                 )
                 # Map service to a friendly spoken response.
                 if service_name == "advance_cooking_step":
@@ -918,6 +945,8 @@ def _make_cooking_intent_handler(
                     text = f"Cancelled the {label} timer."
                 else:
                     text = "Done."
+            except NoAccountForPersonError:
+                return _no_account_speech(intent_obj)
             except Exception as err:
                 _LOGGER.error(
                     "Cooking intent '%s' (service %s) failed: %s",
@@ -946,7 +975,10 @@ def _make_pantry_add_intent_handler(entry: ConfigEntry) -> intent.IntentHandler:
         async def async_handle(
             self, intent_obj: intent.Intent
         ) -> intent.IntentResponse:
-            data = intent_obj.hass.data.get(DOMAIN, {}).get(entry.entry_id)
+            try:
+                data = await _async_intent_account(intent_obj, entry)
+            except NoAccountForPersonError:
+                return _no_account_speech(intent_obj)
             if not data:
                 return _speech(intent_obj, "Culiplan is not connected.")
             client: CuliplanApiClient = data["client"]

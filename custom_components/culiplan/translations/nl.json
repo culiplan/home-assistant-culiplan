@@ -164,6 +164,9 @@
     },
     "timer_not_found": {
       "message": "Geen timer met label of id {label_or_id} in de actieve sessie."
+    },
+    "no_account_for_person": {
+      "message": "Er is in dit huis geen Culiplan-account aan jou gekoppeld. Een beheerder kan in de Culiplan-instellingen kiezen wie welk account gebruikt."
     }
   }
 }

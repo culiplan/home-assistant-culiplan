@@ -164,6 +164,9 @@
     },
     "timer_not_found": {
       "message": "No hay ningún temporizador con etiqueta o ID {label_or_id} en la sesión activa."
+    },
+    "no_account_for_person": {
+      "message": "No tienes ninguna cuenta de Culiplan asignada en esta casa. Un administrador puede elegir quién usa cada cuenta en los ajustes de Culiplan."
     }
   }
 }

@@ -164,6 +164,9 @@
     },
     "timer_not_found": {
       "message": "Aucun minuteur avec le libellé ou l'ID {label_or_id} dans la session active."
+    },
+    "no_account_for_person": {
+      "message": "Aucun compte Culiplan ne vous est attribué dans cette maison. Un administrateur peut choisir qui utilise quel compte dans les paramètres de Culiplan."
     }
   }
 }

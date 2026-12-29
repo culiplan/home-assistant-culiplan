@@ -11,7 +11,8 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigEntryChange,
 )
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Context, Event, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
@@ -87,6 +88,41 @@ def enabled_entries(hass: HomeAssistant) -> list[ConfigEntry]:
     return [
         e for e in hass.config_entries.async_entries(DOMAIN) if e.disabled_by is None
     ]
+
+
+class NoAccountForPersonError(HomeAssistantError):
+    """The person asking has no Culiplan account of their own in this home."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            translation_domain=DOMAIN, translation_key="no_account_for_person"
+        )
+
+
+async def async_find_entry_id(
+    hass: HomeAssistant, context: Context | None, default: str | None = None
+) -> str | None:
+    """Return the running account to use for a service, voice command or tool.
+
+    A known person gets the same account as in the panel, never someone else's.
+    An automation has no person: it keeps using ``default``, or else the first
+    account. System users (Home Assistant itself, add-ons) are not people either.
+    """
+    running = hass.data.get(DOMAIN, {})
+    fallback = default if default in running else next(iter(running), None)
+    user_id = getattr(context, "user_id", None)
+    if not fallback or not isinstance(user_id, str):
+        return fallback
+    accounts = enabled_entries(hass)
+    if len(accounts) == 1 and is_shared(accounts[0]):
+        return fallback
+    user = await hass.auth.async_get_user(user_id)
+    if user is None or user.system_generated:
+        return fallback
+    for entry in accounts:
+        if entry.data.get(CONF_HA_USER_ID) == user_id:
+            return entry.entry_id if entry.entry_id in running else None
+    raise NoAccountForPersonError
 
 
 def is_shared(entry: ConfigEntry) -> bool:

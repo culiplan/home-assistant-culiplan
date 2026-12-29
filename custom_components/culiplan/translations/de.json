@@ -164,6 +164,9 @@
     },
     "timer_not_found": {
       "message": "Kein Timer mit Label oder ID {label_or_id} in der aktiven Sitzung."
+    },
+    "no_account_for_person": {
+      "message": "In diesem Zuhause ist dir kein Culiplan-Konto zugeordnet. Ein Administrator kann in den Culiplan-Einstellungen wählen, wer welches Konto nutzt."
     }
   }
 }

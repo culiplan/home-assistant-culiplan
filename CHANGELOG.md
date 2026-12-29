@@ -2,6 +2,14 @@
 
 All notable changes to the Culiplan Home Assistant integration are documented here. Format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.7] - Unreleased
+
+### Fixed
+
+- **Voice commands, services and assistants use your own account when two or more Culiplan accounts are linked.** Until now they used the same account for everybody, so one person could change the pantry or shopping list of the other. Someone without an account of their own is told so. With one shared account nothing changes.
+  Automations and voice speakers that do not know who is talking keep using the same account as before.
+- **Disabling or removing one of two accounts no longer takes the Culiplan services away from the other.**
+
 ## [0.16.6] - Unreleased
 
 ### Fixed

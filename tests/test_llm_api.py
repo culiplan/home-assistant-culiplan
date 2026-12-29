@@ -124,8 +124,6 @@ from unittest.mock import AsyncMock
 from custom_components.culiplan.const import DOMAIN
 from custom_components.culiplan.llm_api import (
     _filter_expiring,
-    _find_entry_id,
-    _get_client,
     _slot_in_range,
     _AddToPantryTool,
     _AddToShoppingListTool,
@@ -151,39 +149,6 @@ def _ti(args: dict) -> MagicMock:
     ti = MagicMock()
     ti.tool_args = args
     return ti
-
-
-# _find_entry_id / _get_client
-
-
-def test_find_entry_id_first_key():
-    hass = MagicMock()
-    hass.data = {DOMAIN: {"e1": {}, "e2": {}}}
-    assert _find_entry_id(hass) == "e1"
-
-
-def test_find_entry_id_none_empty():
-    hass = MagicMock()
-    hass.data = {DOMAIN: {}}
-    assert _find_entry_id(hass) is None
-
-
-def test_find_entry_id_none_no_domain():
-    hass = MagicMock()
-    hass.data = {}
-    assert _find_entry_id(hass) is None
-
-
-def test_get_client_no_entry_returns_none():
-    hass = MagicMock()
-    hass.data = {DOMAIN: {}}
-    assert _get_client(hass) is None
-
-
-def test_get_client_no_client_returns_none():
-    hass = MagicMock()
-    hass.data = {DOMAIN: {"e1": {}}}
-    assert _get_client(hass) is None
 
 
 # _slot_in_range / _filter_expiring

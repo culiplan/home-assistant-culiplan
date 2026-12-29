@@ -47,36 +47,6 @@ def _registered_handler(hass: MagicMock, service_name: str) -> Any:  # type: ign
     raise AssertionError(f"Service {service_name!r} was never registered")
 
 
-# ─── Test: _find_entry_id ─────────────────────────────────────────────────────
-
-
-def test_find_entry_id_returns_first_key():
-    from custom_components.culiplan.services import _find_entry_id
-
-    hass = MagicMock()
-    hass.data = {"culiplan": {"entry_abc": {}, "entry_xyz": {}}}
-    result = _find_entry_id(hass)
-    assert result == "entry_abc"
-
-
-def test_find_entry_id_returns_none_when_empty():
-    from custom_components.culiplan.services import _find_entry_id
-
-    hass = MagicMock()
-    hass.data = {"culiplan": {}}
-    result = _find_entry_id(hass)
-    assert result is None
-
-
-def test_find_entry_id_returns_none_when_domain_missing():
-    from custom_components.culiplan.services import _find_entry_id
-
-    hass = MagicMock()
-    hass.data = {}
-    result = _find_entry_id(hass)
-    assert result is None
-
-
 # ─── Test: async_register_phase2_services ────────────────────────────────────
 
 

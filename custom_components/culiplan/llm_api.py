@@ -39,7 +39,7 @@ from homeassistant.util.json import JsonObjectType
 
 from .api import CuliplanApiClient
 from .const import DOMAIN, PANTRY_LOCATIONS
-from .helpers import expires_between
+from .helpers import async_find_entry_id, expires_between
 from .services import _call_pantry_add
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,8 +89,8 @@ def _build_tools() -> list[llm.Tool]:
 
     Tools are stateless instances — they read the active config entry
     from ``hass.data[DOMAIN]`` at call time, so the same tool list works
-    across reloads and multi-entry setups (first entry wins; matches the
-    service-handler convention in services.py).
+    across reloads, and with several accounts each person gets their own
+    (see helpers.async_find_entry_id).
     """
     return [
         _GetMealPlanTool(),
@@ -106,26 +106,13 @@ def _build_tools() -> list[llm.Tool]:
 # ─── Shared helpers ──────────────────────────────────────────────────────────
 
 
-def _find_entry_id(hass: HomeAssistant) -> str | None:
-    """Return the first active Culiplan config entry ID.
-
-    Mirrors services.py:_find_entry_id so tool calls and HA service calls
-    pick the same entry on multi-entry installs (a single-entry guard is
-    enforced at config-flow level today; this is a defensive fallback).
-    """
-    entries = hass.data.get(DOMAIN, {})
-    return next(iter(entries), None)
-
-
-def _get_client(hass: HomeAssistant) -> CuliplanApiClient | None:
-    """Return the active CuliplanApiClient or ``None`` if not configured."""
-    entry_id = _find_entry_id(hass)
-    if not entry_id:
-        return None
+async def _async_get_client(
+    hass: HomeAssistant, llm_context: llm.LLMContext
+) -> CuliplanApiClient | None:
+    """Return the client of the person asking, or ``None`` if not configured."""
+    entry_id = await async_find_entry_id(hass, llm_context.context)
     data = hass.data.get(DOMAIN, {}).get(entry_id)
-    if not data:
-        return None
-    return cast(CuliplanApiClient, data.get("client"))
+    return cast(CuliplanApiClient, data.get("client")) if data else None
 
 
 def _not_configured() -> JsonObjectType:
@@ -165,7 +152,7 @@ class _GetMealPlanTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> JsonObjectType:
-        client = _get_client(hass)
+        client = await _async_get_client(hass, llm_context)
         if not client:
             return _not_configured()
 
@@ -260,6 +247,7 @@ class _SuggestMealTool(llm.Tool):
                 "suggest_meal",
                 service_data,
                 blocking=True,
+                context=llm_context.context,
             )
         finally:
             cancel()
@@ -297,7 +285,7 @@ class _AddToShoppingListTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> JsonObjectType:
-        client = _get_client(hass)
+        client = await _async_get_client(hass, llm_context)
         if not client:
             return _not_configured()
 
@@ -340,7 +328,7 @@ class _FindRecipesByIngredientsTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> JsonObjectType:
-        client = _get_client(hass)
+        client = await _async_get_client(hass, llm_context)
         if not client:
             return _not_configured()
 
@@ -405,7 +393,7 @@ class _GetRecipeTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> JsonObjectType:
-        client = _get_client(hass)
+        client = await _async_get_client(hass, llm_context)
         if not client:
             return _not_configured()
 
@@ -464,7 +452,7 @@ class _GetPantryItemsTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> JsonObjectType:
-        client = _get_client(hass)
+        client = await _async_get_client(hass, llm_context)
         if not client:
             return _not_configured()
 
@@ -526,7 +514,7 @@ class _AddToPantryTool(llm.Tool):
         tool_input: llm.ToolInput,
         llm_context: llm.LLMContext,
     ) -> JsonObjectType:
-        client = _get_client(hass)
+        client = await _async_get_client(hass, llm_context)
         if not client:
             return _not_configured()
 

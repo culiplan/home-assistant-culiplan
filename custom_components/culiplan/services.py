@@ -48,6 +48,7 @@ from .ai.key_store import BYOKKeyStore
 from .ai.service import AIDispatchService
 from .ai.types import PremiumRequiredError
 from .api import CuliplanApiClient
+from .helpers import async_find_entry_id
 from .repairs import async_create_premium_repair, async_resolve_premium_repair
 
 _LOGGER = logging.getLogger(__name__)
@@ -432,7 +433,7 @@ def async_register_services(hass: HomeAssistant) -> None:
     """Register ALL Culiplan HA services (AI + pantry/household)."""
 
     async def handle_suggest_meal(call: ServiceCall) -> None:
-        entry_id = _find_entry_id(hass)
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -483,7 +484,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         )
 
     async def handle_fill_shopping_list(call: ServiceCall) -> None:
-        entry_id = _find_entry_id(hass)
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -534,7 +535,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         )
 
     async def handle_pantry_add(call: ServiceCall) -> None:
-        entry_id = _find_entry_id(hass)
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -564,7 +565,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         )
 
     async def handle_pantry_decrement(call: ServiceCall) -> None:
-        entry_id = _find_entry_id(hass)
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -587,7 +588,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             raise
 
     async def handle_pantry_expiring(call: ServiceCall) -> None:
-        entry_id = _find_entry_id(hass)
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -606,7 +607,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         )
 
     async def handle_scale_tonight_servings(call: ServiceCall) -> None:
-        entry_id = _find_entry_id(hass)
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -632,7 +633,7 @@ def async_register_services(hass: HomeAssistant) -> None:
     from .blueprint_generator import handle_generate_blueprint as _handle_bp_gen
 
     async def handle_generate_blueprint(call: ServiceCall) -> None:
-        entry_id = _find_entry_id(hass)
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -684,9 +685,3 @@ def async_unregister_services(hass: HomeAssistant) -> None:
 # Backwards-compatible aliases (Sonnet-D used different names)
 async_register_phase2_services = async_register_services
 async_unregister_phase2_services = async_unregister_services
-
-
-def _find_entry_id(hass: HomeAssistant) -> str | None:
-    """Return the first active Culiplan config entry ID, or None."""
-    entries = hass.data.get(DOMAIN, {})
-    return next(iter(entries), None)

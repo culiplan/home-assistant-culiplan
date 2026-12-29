@@ -35,6 +35,7 @@ from homeassistant.exceptions import HomeAssistantError
 from .api import CuliplanApiClient
 from .ai.types import PremiumRequiredError
 from .const import DOMAIN
+from .helpers import async_find_entry_id
 from .repairs import async_create_premium_repair, async_resolve_premium_repair
 
 _LOGGER = logging.getLogger(__name__)
@@ -243,7 +244,8 @@ async def sync_ha_timers(
 def async_register_cooking_services(hass: HomeAssistant) -> None:
     """Register all cooking-mode HA services."""
 
-    def _get_client(entry_id: str | None) -> CuliplanApiClient:
+    async def _async_client_for(call: ServiceCall) -> CuliplanApiClient:
+        entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -251,13 +253,10 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
             )
         return cast(CuliplanApiClient, hass.data[DOMAIN][entry_id]["client"])
 
-    def _find_entry_id() -> str | None:
-        return next(iter(hass.data.get(DOMAIN, {})), None)
-
     # ── 1. start_cooking_mode ─────────────────────────────────────────────────
 
     async def handle_start_cooking_mode(call: ServiceCall) -> None:
-        client = _get_client(_find_entry_id())
+        client = await _async_client_for(call)
         recipe_id: str = call.data["recipe_id"]
         servings: int | None = call.data.get("servings")
 
@@ -292,7 +291,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 2. advance_cooking_step ───────────────────────────────────────────────
 
     async def handle_advance_cooking_step(call: ServiceCall) -> None:
-        client = _get_client(_find_entry_id())
+        client = await _async_client_for(call)
         session = await _get_active_session(client)
         current_step: int = session.get("currentStep", 0)
         total_steps: int = session.get("totalSteps", 1)
@@ -332,7 +331,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 3. set_recipe_timer ───────────────────────────────────────────────────
 
     async def handle_set_recipe_timer(call: ServiceCall) -> None:
-        client = _get_client(_find_entry_id())
+        client = await _async_client_for(call)
         session = await _get_active_session(client)
         label: str = call.data["label"]
         duration_sec: int = call.data["duration_sec"]
@@ -381,7 +380,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 4. cancel_recipe_timer ────────────────────────────────────────────────
 
     async def handle_cancel_recipe_timer(call: ServiceCall) -> None:
-        client = _get_client(_find_entry_id())
+        client = await _async_client_for(call)
         session = await _get_active_session(client)
         label_or_id: str = call.data["label_or_id"]
 
@@ -426,7 +425,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 5. pause_cooking_mode ─────────────────────────────────────────────────
 
     async def handle_pause_cooking_mode(call: ServiceCall) -> None:
-        client = _get_client(_find_entry_id())
+        client = await _async_client_for(call)
         session = await _get_active_session(client)
         await _patch_session(client, session["id"], {"status": "paused"})
         _LOGGER.info("[culiplan] Cooking session paused: %s", session["id"])
@@ -437,7 +436,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 6. resume_cooking_mode ────────────────────────────────────────────────
 
     async def handle_resume_cooking_mode(call: ServiceCall) -> None:
-        client = _get_client(_find_entry_id())
+        client = await _async_client_for(call)
         # For resume the session might be in paused status, so query both
         try:
             sessions = await client.async_get(
@@ -475,7 +474,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 7. complete_cooking_mode ──────────────────────────────────────────────
 
     async def handle_complete_cooking_mode(call: ServiceCall) -> None:
-        client = _get_client(_find_entry_id())
+        client = await _async_client_for(call)
         session = await _get_active_session(client)
         await _patch_session(client, session["id"], {"status": "completed"})
 
