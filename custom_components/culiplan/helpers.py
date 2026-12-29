@@ -134,7 +134,7 @@ def is_shared(entry: ConfigEntry) -> bool:
     return not entry.data.get(CONF_PERSONAL) and not entry.data.get(CONF_HA_USER_ID)
 
 
-@callback
+@callback  # type: ignore[untyped-decorator]
 def _async_store_person(
     hass: HomeAssistant, entry: ConfigEntry, ha_user_id: str | None, personal: bool
 ) -> None:
@@ -151,7 +151,7 @@ def _async_store_person(
         hass.config_entries.async_update_entry(entry, data=data)
 
 
-@callback
+@callback  # type: ignore[untyped-decorator]
 def async_set_account_user(
     hass: HomeAssistant, entry: ConfigEntry, ha_user_id: str | None
 ) -> None:
@@ -170,13 +170,13 @@ def async_set_account_user(
     _async_store_person(hass, entry, ha_user_id, personal=True)
 
 
-@callback
+@callback  # type: ignore[untyped-decorator]
 def async_share_account(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Open an account to the whole home."""
     _async_store_person(hass, entry, None, personal=False)
 
 
-@callback
+@callback  # type: ignore[untyped-decorator]
 def async_check_accounts(hass: HomeAssistant) -> None:
     """Keep the people and the notice right after any change to the accounts."""
     entries = hass.config_entries.async_entries(DOMAIN)
@@ -216,18 +216,18 @@ def async_check_accounts(hass: HomeAssistant) -> None:
 async def async_watch_accounts(hass: HomeAssistant) -> None:
     """Check the accounts now and whenever an account or a person changes."""
 
-    @callback
+    @callback  # type: ignore[untyped-decorator]
     def _account_changed(_change: ConfigEntryChange, entry: ConfigEntry) -> None:
         if entry.domain == DOMAIN:
             async_check_accounts(hass)
 
-    @callback
+    @callback  # type: ignore[untyped-decorator]
     def _forget_user(ha_user_id: str) -> None:
         for entry in hass.config_entries.async_entries(DOMAIN):
             if entry.data.get(CONF_HA_USER_ID) == ha_user_id:
                 async_set_account_user(hass, entry, None)
 
-    @callback
+    @callback  # type: ignore[untyped-decorator]
     def _user_removed(event: Event) -> None:
         _forget_user(event.data["user_id"])
 

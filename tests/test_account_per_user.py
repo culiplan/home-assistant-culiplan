@@ -149,11 +149,10 @@ def _settings(hass, entry) -> MealieOptionsFlow:
     flow = MealieOptionsFlow()
     flow.hass = hass
     flow.handler = entry.entry_id
-    flow.__dict__["_config_entry_id"] = entry.entry_id
-    try:
+    # Newer Home Assistant looks the entry up by the handler and refuses to have
+    # it set; before 2024.12 it is a plain attribute.
+    if not isinstance(getattr(MealieOptionsFlow, "config_entry", None), property):
         flow.config_entry = entry
-    except (AttributeError, ValueError):
-        flow._config_entry = entry
     return flow
 
 
