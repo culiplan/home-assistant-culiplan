@@ -102,16 +102,17 @@ class TestNoConfigEntry:
 
     @pytest.mark.asyncio
     async def test_503_user_id_mismatch(self) -> None:
-        """503 when entry has a different ha_user_id (multi-user safety)."""
-        entry = _make_entry(ha_user_id="other-user")
-        view = _make_view([entry])
+        """503 when no account is set to this user and there are more."""
+        view = _make_view(
+            [_make_entry(ha_user_id="other-user"), _make_entry(ha_user_id="third")]
+        )
         req = _make_request(ha_user_id="current-user")
 
         resp = await view.get(req)
 
         assert resp.status == 503
         body = json.loads(resp.text)
-        assert "error" in body
+        assert body["error"] == "choose_account"
 
 
 # ---------------------------------------------------------------------------

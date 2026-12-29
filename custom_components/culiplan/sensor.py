@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -21,7 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import CuliplanCoordinator
-from .helpers import _build_device_info, parse_day, parse_dt
+from .helpers import _build_device_info, expires_between, parse_day
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -165,19 +165,13 @@ class ExpiringPantrySensor(_CuliplanSensor):
         }
 
     def _expiring_ids(self) -> list[str]:
-        now = datetime.now(tz=UTC)
+        now = dt_util.now()
         cutoff = now + timedelta(days=self._expiry_days)
-        ids: list[str] = []
-        for item in (self.coordinator.data or {}).get("pantry_items", []):
-            exp = item.get("expiresAt")
-            if not exp:
-                continue
-            try:
-                if now <= parse_dt(exp) <= cutoff:
-                    ids.append(item["id"])
-            except (KeyError, ValueError):
-                pass
-        return ids
+        return [
+            item["id"]
+            for item in (self.coordinator.data or {}).get("pantry_items", [])
+            if "id" in item and expires_between(item, now.date(), cutoff.date())
+        ]
 
 
 class PlannedKwhTodaySensor(_CuliplanSensor):

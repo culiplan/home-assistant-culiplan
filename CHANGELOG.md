@@ -2,6 +2,13 @@
 
 All notable changes to the Culiplan Home Assistant integration are documented here. Format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.6] - Unreleased
+
+### Fixed
+
+- **The panel opens your own account when two or more Culiplan accounts are linked.** It could open someone else's. When you link a second account, Culiplan now asks who uses it. If you already have more than one, choose once under Settings → Devices & Services → Culiplan → Configure who uses each account. With one linked account nothing changes.
+- **Expiring pantry items are counted.** The expiring sensors and the assistant answers were always empty, because the integration read the wrong field names. The whole pantry is read now, not only the first 100 items.
+
 ## [0.16.5] - 2026-12-28
 
 ### Fixed

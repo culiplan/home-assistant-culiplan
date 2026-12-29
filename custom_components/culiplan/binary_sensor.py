@@ -33,11 +33,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .api import CuliplanApiClient
 from .const import DOMAIN
 from .coordinator import CuliplanCoordinator
-from .helpers import _build_device_info, parse_dt
+from .helpers import _build_device_info, expires_between
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -119,19 +120,13 @@ class PantryHasExpiringBinarySensor(
         }
 
     def _expiring_ids(self) -> list[str]:
-        now = datetime.now(tz=UTC)
+        now = dt_util.now()
         cutoff = now + timedelta(hours=self._expiry_hours)
-        ids: list[str] = []
-        for item in (self.coordinator.data or {}).get("pantry_items", []):
-            exp = item.get("expiresAt")
-            if not exp:
-                continue
-            try:
-                if now <= parse_dt(exp) <= cutoff:
-                    ids.append(item["id"])
-            except (KeyError, ValueError):
-                pass
-        return ids
+        return [
+            item["id"]
+            for item in (self.coordinator.data or {}).get("pantry_items", [])
+            if "id" in item and expires_between(item, now.date(), cutoff.date())
+        ]
 
 
 # ─── Dinner party active binary sensor ──────────────────────────────────────

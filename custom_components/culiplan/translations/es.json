@@ -11,12 +11,20 @@
       "reauth_confirm": {
         "title": "Volver a autenticar Culiplan",
         "description": "Tu sesión de Culiplan ha expirado. Haz clic en Enviar para volver a autenticarte."
+      },
+      "account_user": {
+        "title": "¿Quién usa esta cuenta?",
+        "description": "Ya hay otra cuenta de Culiplan vinculada a este Home Assistant. Elige a la persona que usa esta. La verá en el panel de Culiplan.",
+        "data": {
+          "ha_user_id": "Persona"
+        }
       }
     },
     "error": {
       "cannot_connect": "No se puede conectar a Culiplan",
       "unknown": "Error inesperado",
-      "mealie_token_required": "Introduce un token de API de Mealie."
+      "mealie_token_required": "Introduce un token de API de Mealie.",
+      "user_has_account": "Esta persona ya usa otra cuenta de Culiplan."
     },
     "abort": {
       "already_configured": "Culiplan ya está configurado",
@@ -28,16 +36,21 @@
     "step": {
       "init": {
         "data": {
-          "advanced_ai": "Cambiar el modo de IA"
+          "advanced_ai": "Cambiar el modo de IA",
+          "ha_user_id": "Usada por"
         },
         "data_description": {
-          "advanced_ai": "La IA en la nube es el modo predeterminado. Actívalo para usar tu propia clave API o un modelo local."
+          "advanced_ai": "La IA en la nube es el modo predeterminado. Actívalo para usar tu propia clave API o un modelo local.",
+          "ha_user_id": "La persona que ve esta cuenta en el panel de Culiplan. Los demás solo ven su propia cuenta."
         }
       },
       "advanced_ai": {
         "title": "Modo de IA",
         "description": "Elige cómo funcionan las funciones de IA de Culiplan.\n\n**Nube** (predeterminado): Culiplan procesa las solicitudes de IA por ti. Gratis, sin configuración.\n**Tu propia clave**: tu clave API se queda en Home Assistant y las solicitudes van directamente al proveedor de IA. Culiplan nunca ve la clave.\n**Local**: las solicitudes van a tu propio servidor de Ollama o LM Studio."
       }
+    },
+    "error": {
+      "user_has_account": "Esta persona ya usa otra cuenta de Culiplan."
     }
   },
   "issues": {

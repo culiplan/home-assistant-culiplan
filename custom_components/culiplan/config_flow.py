@@ -23,7 +23,9 @@ from urllib.parse import urlparse
 import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import aiohttp_client, config_entry_oauth2_flow
+from homeassistant.helpers.http import current_request
 from homeassistant.helpers.selector import (
     BooleanSelector,
     NumberSelector,
@@ -49,6 +51,7 @@ from .const import (
     CONF_BYOK_API_KEY,
     CONF_BYOK_PROVIDER,
     CONF_FIRST_WEEK_HINT,
+    CONF_HA_USER_ID,
     CONF_LOCAL_ENDPOINT,
     CONF_LOCAL_MODEL,
     CONF_MEALIE_IMPORT_AT,
@@ -88,6 +91,41 @@ _LOOPBACK_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 # ``__init__`` here would be circular. const.py imports nothing from the
 # package, so it is always safe.
 _MANIFEST_VERSION: str = MANIFEST_VERSION
+
+
+def _requesting_ha_user_id() -> str | None:
+    """Return the Home Assistant user behind the current request.
+
+    Home Assistant does not put the user in the flow context, so
+    ``self.context.get("user_id")`` is always empty.
+    """
+    request = current_request.get()
+    user = request.get("hass_user") if request is not None else None
+    return getattr(user, "id", None)
+
+
+def _user_has_other_account(
+    hass: HomeAssistant, ha_user_id: str, entry_id: str | None = None
+) -> bool:
+    """Return True if another Culiplan entry is already set to this user."""
+    return any(
+        e.entry_id != entry_id and e.data.get(CONF_HA_USER_ID) == ha_user_id
+        for e in hass.config_entries.async_entries(DOMAIN)
+    )
+
+
+async def _ha_user_selector(hass: HomeAssistant) -> SelectSelector | None:
+    """Return a picker with the people who can sign in, or None without any."""
+    users = [
+        SelectOptionDict(value=u.id, label=u.name or u.id)
+        for u in await hass.auth.async_get_users()
+        if u.is_active and not u.system_generated
+    ]
+    if not users:
+        return None
+    return SelectSelector(
+        SelectSelectorConfig(options=users, mode=SelectSelectorMode.DROPDOWN)
+    )
 
 
 def _is_loopback_host(endpoint: str) -> bool:
@@ -245,14 +283,11 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
           being reconfigured; if not, abort with `wrong_account`. On match,
           update the existing entry's token + identity and reload.
 
-        Captures the HA user id of whoever drove the OAuth flow into
-        ``data["ha_user_id"]`` so the launch view can later distinguish
-        per-user Culiplan accounts on multi-user HA installs.
+        The first account is set to whoever links it. For every next account
+        we ask who uses it: only administrators can add integrations, so the
+        person who links it is often not the person who uses it.
         """
         self._oauth_data = data
-        ha_user_id = self.context.get("user_id")
-        if ha_user_id:
-            self._oauth_data["ha_user_id"] = ha_user_id
 
         # Resolve a stable per-account identifier from the Culiplan API so
         # both the new-entry and reconfigure paths can enforce account
@@ -279,7 +314,35 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
 
         # Cloud AI is the default; BYOK / Local AI live in Configure.
         self._entry_data = _new_entry_data(self._oauth_data)
+        if self.hass.config_entries.async_entries(DOMAIN):
+            return await self.async_step_account_user()
+        if ha_user_id := _requesting_ha_user_id():
+            self._entry_data[CONF_HA_USER_ID] = ha_user_id
         return await self.async_step_mealie_offer()
+
+    async def async_step_account_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Ask who uses this account when Home Assistant has more than one."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            ha_user_id = user_input[CONF_HA_USER_ID]
+            if not _user_has_other_account(self.hass, ha_user_id):
+                self._entry_data[CONF_HA_USER_ID] = ha_user_id
+                return await self.async_step_mealie_offer()
+            errors[CONF_HA_USER_ID] = "user_has_account"
+
+        selector = await _ha_user_selector(self.hass)
+        if selector is None:
+            return await self.async_step_mealie_offer()
+        return cast(
+            _FlowResult,
+            self.async_show_form(
+                step_id="account_user",
+                data_schema=vol.Schema({vol.Required(CONF_HA_USER_ID): selector}),
+                errors=errors,
+            ),
+        )
 
     async def _fetch_culiplan_account_id(
         self, oauth_data: dict[str, Any]
@@ -348,10 +411,9 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
 
         # Preserve everything the user already configured (AI mode, BYOK
         # provider, Mealie job id, etc); replace just the OAuth identity.
+        # That includes who uses the account: an administrator may sign in
+        # again on behalf of someone else.
         merged_data = {**(existing.data if existing else {}), **data}
-        ha_user_id = self.context.get("user_id")
-        if ha_user_id:
-            merged_data["ha_user_id"] = ha_user_id
 
         if existing is None:
             # Defensive: reconfigure with no target entry should never happen
@@ -664,7 +726,19 @@ class MealieOptionsFlow(config_entries.OptionsFlow):
         current_debug_ai = bool(current_options.get("debug_ai", False))
         current_auto_update = bool(current_options.get("auto_update", True))
 
-        if user_input is not None:
+        errors: dict[str, str] = {}
+        ha_user_id = (user_input or {}).get(CONF_HA_USER_ID)
+        if ha_user_id and _user_has_other_account(
+            self.hass, ha_user_id, self.config_entry.entry_id
+        ):
+            errors[CONF_HA_USER_ID] = "user_has_account"
+
+        if user_input is not None and not errors:
+            if ha_user_id and ha_user_id != self.config_entry.data.get(CONF_HA_USER_ID):
+                self.hass.config_entries.async_update_entry(
+                    self.config_entry,
+                    data={**self.config_entry.data, CONF_HA_USER_ID: ha_user_id},
+                )
             if user_input.get("check_for_update"):
                 return await self.async_step_update()
             if user_input.get("rollback") and rollback_available:
@@ -744,11 +818,22 @@ class MealieOptionsFlow(config_entries.OptionsFlow):
         }
         if rollback_available:
             schema[vol.Optional("rollback", default=False)] = BooleanSelector()
+        # Only a home with more accounts has to say who uses which one.
+        if len(self.hass.config_entries.async_entries(DOMAIN)) > 1:
+            selector = await _ha_user_selector(self.hass)
+            if selector is not None:
+                current_user = self.config_entry.data.get(CONF_HA_USER_ID)
+                user_field: Any = vol.Optional(
+                    CONF_HA_USER_ID,
+                    description={"suggested_value": ha_user_id or current_user},
+                )
+                schema = {user_field: selector, **schema}
 
         return cast(
             _FlowResult,
             self.async_show_form(
                 step_id="init",
+                errors=errors,
                 data_schema=vol.Schema(schema),
                 description_placeholders={
                     "rollback_available": str(rollback_available).lower(),

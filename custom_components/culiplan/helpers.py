@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -39,6 +40,21 @@ def parse_day(value: str) -> date:
     so take the day exactly as it was sent.
     """
     return parse_dt(value).date()
+
+
+def expires_between(item: dict[str, Any], first: date, last: date) -> bool:
+    """True if a pantry item in stock expires on a day in ``first``..``last``.
+
+    Expiry is a calendar day sent as midnight UTC. Comparing it with the
+    current time dropped items on the very day they expire.
+    """
+    expires = item.get("expiresAt")
+    if not expires or item.get("quantity", 1) in (0, None):
+        return False
+    try:
+        return first <= parse_day(expires) <= last
+    except (TypeError, ValueError):
+        return False
 
 
 def parse_dt(value: str) -> datetime:

@@ -54,7 +54,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import aiohttp_client, config_entry_oauth2_flow
 
-from .const import BASE_URL, DOMAIN, WEB_URL
+from .const import BASE_URL, CONF_HA_USER_ID, DOMAIN, WEB_URL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -124,6 +124,17 @@ class CuliplanLaunchView(HomeAssistantView):
                     content_type="application/json",
                     text='{"error": "not_ready", "message": "Culiplan is still starting in Home Assistant. Try again in a moment."}',
                 )
+        if entry is None and self._enabled_entries():
+            _LOGGER.info(
+                "[culiplan][launch] More than one account and none is set to "
+                "ha_user_id=%s",
+                ha_user_id,
+            )
+            return web.Response(
+                status=503,
+                content_type="application/json",
+                text='{"error": "choose_account", "message": "More than one Culiplan account is linked here, and none of them is set to you. An administrator can choose who uses each account in Settings → Devices & Services → Culiplan → Configure."}',
+            )
         if entry is None:
             _LOGGER.warning(
                 "[culiplan][launch] No Culiplan config entry matched ha_user_id=%s",
@@ -257,43 +268,29 @@ class CuliplanLaunchView(HomeAssistantView):
             await asyncio.sleep(_ENTRY_READY_POLL)
         return True
 
+    def _enabled_entries(self) -> list[ConfigEntry]:
+        """Return the Culiplan entries that are not disabled, in any state."""
+        return [
+            e
+            for e in self._hass.config_entries.async_entries(DOMAIN)
+            if e.disabled_by is None
+        ]
+
     def _entry_for_user(self, ha_user_id: str | None) -> ConfigEntry | None:
         """Pick the enabled Culiplan entry that belongs to this HA user.
 
         Any state counts: the caller waits for a starting or reloading entry
         instead of reporting that the user has no Culiplan account linked.
 
-        Multi-user safety: each entry is tagged with the HA user id of
-        whoever ran the OAuth flow (see ``config_flow.async_oauth_create_entry``).
-        Entries created before that tagging landed have no ``ha_user_id`` —
-        we fall back to the legacy single-entry-for-everyone behaviour for
-        those, with a warning, so existing installs don't break on upgrade.
+        A single account is shared by everyone in the home. With more accounts
+        only the one set to this user counts; never fall back to another
+        person's account.
         """
-        candidates = [
-            e
-            for e in self._hass.config_entries.async_entries(DOMAIN)
-            if e.disabled_by is None
-        ]
-        if not candidates:
+        candidates = self._enabled_entries()
+        if len(candidates) == 1:
+            return candidates[0]
+        if not ha_user_id:
             return None
-
-        if ha_user_id:
-            for e in candidates:
-                if e.data.get("ha_user_id") == ha_user_id:
-                    return e
-            # User-bound match failed. If any entry HAS a ha_user_id tag,
-            # treat this as a "wrong user" 503 — never silently bridge.
-            if any(e.data.get("ha_user_id") for e in candidates):
-                return None
-
-        # No user binding available (legacy entry pre-tagging, or anonymous
-        # caller). Use the first entry and log so multi-user installs can
-        # spot the misconfiguration.
-        if len(candidates) > 1:
-            _LOGGER.warning(
-                "[culiplan][launch] %d Culiplan entries are set up and none "
-                "carry an ha_user_id tag; defaulting to the first. Re-link "
-                "the integration to enable per-user routing.",
-                len(candidates),
-            )
-        return candidates[0]
+        return next(
+            (e for e in candidates if e.data.get(CONF_HA_USER_ID) == ha_user_id), None
+        )

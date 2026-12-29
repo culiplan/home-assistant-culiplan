@@ -122,3 +122,14 @@ def mock_config_entry(hass):
     entry.state = ConfigEntryState.LOADED
     entry.async_on_unload = MagicMock(return_value=lambda: None)
     return entry
+
+
+@pytest.fixture(scope="session", autouse=True)
+def start_dns_thread():
+    """Start the DNS library's own background thread before the tests.
+
+    It starts with the first real HTTP session and then stays. The clean-up
+    check would blame the test that happens to be first.
+    """
+    pycares = pytest.importorskip("pycares")
+    pycares.Channel().cancel()

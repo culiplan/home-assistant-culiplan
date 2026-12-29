@@ -16,6 +16,18 @@ from .const import BASE_URL, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
+_PANTRY_MAX_PAGES = 10
+
+
+def _pantry_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Add the flat ``name`` and ``expiresAt`` to a backend pantry row."""
+    item = row.get("pantryItem") or {}
+    return {
+        **row,
+        "name": row.get("name") or item.get("name"),
+        "expiresAt": row.get("expiresAt") or row.get("expirationDate"),
+    }
+
 
 class CuliplanApiClient:
     """Client for the Culiplan REST API."""
@@ -170,18 +182,25 @@ class CuliplanApiClient:
     async def async_get_pantry_items(self) -> list[dict[str, Any]]:
         """Return the user's pantry stock as a flat list.
 
-        Backend endpoint is paginated (``GET /api/pantry/stock``); we ask for
-        the maximum page size (100) and unwrap ``data``. For typical home
-        pantries 100 items is well above the actual count; sensors that need
-        finer slicing (e.g. expiring-within-N-days) can still filter the
-        returned list client-side.
+        Backend endpoint is paginated (``GET /api/pantry/stock``, at most 100
+        per page) and nests the name under ``pantryItem`` and the expiry under
+        ``expirationDate``. Every reader in this integration uses ``name`` and
+        ``expiresAt``, so the rows are translated here, in one place.
         """
-        response = await self._get("/api/pantry/stock?limit=100")
-        if isinstance(response, dict) and isinstance(response.get("data"), list):
-            return cast(list[dict[str, Any]], response["data"])
-        return (
-            cast(list[dict[str, Any]], response) if isinstance(response, list) else []
-        )
+        items: list[dict[str, Any]] = []
+        for page in range(1, _PANTRY_MAX_PAGES + 1):
+            response = await self._get(f"/api/pantry/stock?limit=100&page={page}")
+            if isinstance(response, dict):
+                rows = response.get("data")
+                pagination = response.get("pagination") or {}
+            else:
+                rows, pagination = response, {}
+            if not isinstance(rows, list):
+                break
+            items.extend(_pantry_row(row) for row in rows if isinstance(row, dict))
+            if not pagination.get("hasNextPage"):
+                break
+        return items
 
     async def async_get_energy_today(self) -> dict[str, Any]:
         """Fetch today's estimated kWh for planned recipes (task-1399)."""

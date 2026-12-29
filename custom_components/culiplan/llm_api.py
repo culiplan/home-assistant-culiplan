@@ -27,16 +27,19 @@ Architecture notes:
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 import logging
 from typing import Any, cast
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
+from homeassistant.util import dt as dt_util
 from homeassistant.util.json import JsonObjectType
 
 from .api import CuliplanApiClient
 from .const import DOMAIN, PANTRY_LOCATIONS
+from .helpers import expires_between
 from .services import _call_pantry_add
 
 _LOGGER = logging.getLogger(__name__)
@@ -577,31 +580,15 @@ def _filter_expiring(
 ) -> list[dict[str, Any]]:
     """Return only items expiring within ``within_days`` from today.
 
-    Items without an ``expiresAt`` are excluded — by definition they
-    aren't expiring soon. Date math is done in UTC; sub-day precision
-    isn't meaningful for a "next N days" question.
+    Items without an ``expiresAt`` are excluded: they aren't expiring soon.
+    Items past their date are included, the assistant should mention those.
     """
-    from datetime import datetime, timedelta, timezone
-
-    now = datetime.now(tz=timezone.utc)
-    cutoff = now + timedelta(days=within_days)
-
-    out: list[dict[str, Any]] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        expires_raw = item.get("expiresAt")
-        if not isinstance(expires_raw, str):
-            continue
-        try:
-            # fromisoformat in 3.12 accepts trailing Z via Python 3.11+
-            # but not all backends emit it; normalise.
-            expires = datetime.fromisoformat(expires_raw.replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if expires <= cutoff:
-            out.append(item)
-    return out
+    last = dt_util.now().date() + timedelta(days=within_days)
+    return [
+        item
+        for item in items
+        if isinstance(item, dict) and expires_between(item, date.min, last)
+    ]
 
 
 # ─── Registration helpers ────────────────────────────────────────────────────

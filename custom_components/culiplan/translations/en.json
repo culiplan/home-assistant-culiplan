@@ -41,6 +41,13 @@
       "reauth_confirm": {
         "title": "Re-authenticate Culiplan",
         "description": "Your Culiplan session has expired. Click **Submit** to re-authenticate."
+      },
+      "account_user": {
+        "title": "Who uses this account?",
+        "description": "Another Culiplan account is already linked to this Home Assistant. Choose the person who uses this one. They will see this account in the Culiplan panel.",
+        "data": {
+          "ha_user_id": "Person"
+        }
       }
     },
     "error": {
@@ -49,7 +56,8 @@
       "mealie_unreachable": "Could not connect to your Mealie server. Check the URL and that Mealie is running.",
       "mealie_timeout": "The connection to Mealie timed out. Check that Mealie is reachable from Home Assistant.",
       "unknown": "Unexpected error",
-      "mealie_token_required": "Please enter a Mealie API token."
+      "mealie_token_required": "Please enter a Mealie API token.",
+      "user_has_account": "This person already uses another Culiplan account."
     },
     "abort": {
       "already_configured": "Culiplan is already configured",
@@ -71,7 +79,8 @@
           "auto_update": "Update Culiplan automatically",
           "advanced_ai": "Change AI mode",
           "check_for_update": "Check for updates",
-          "rollback": "Roll back Mealie import (available within 24 hours of import)"
+          "rollback": "Roll back Mealie import (available within 24 hours of import)",
+          "ha_user_id": "Used by"
         },
         "data_description": {
           "expiry_days": "How far ahead the daily expiring-pantry sensor counts (1–30 days, default 3).",
@@ -79,7 +88,8 @@
           "debug_ai": "Write AI prompt/response logs to your HA config dir for 24 h. Off by default.",
           "auto_update": "When on (default), Culiplan installs new releases itself and restarts Home Assistant to apply them. Turn off on Core/venv installs where you'd rather restart Home Assistant manually.",
           "advanced_ai": "Cloud AI is the default. Turn this on to switch to your own API key or a local model.",
-          "check_for_update": "Checks GitHub for a newer release and lets you update with one click. No HACS or terminal needed."
+          "check_for_update": "Checks GitHub for a newer release and lets you update with one click. No HACS or terminal needed.",
+          "ha_user_id": "The person who sees this account in the Culiplan panel. Everyone else sees only their own account."
         }
       },
       "advanced_ai": {
@@ -138,7 +148,8 @@
       "local_endpoint_unreachable": "Could not reach the local AI endpoint. Check the URL and that the service is running.",
       "local_endpoint_invalid": "The endpoint URL is not valid. Use the format http://host:port (e.g. http://localhost:11434).",
       "update_check_failed": "Could not reach GitHub to check for updates. Check your internet connection and try again.",
-      "update_failed": "The update failed. The previous version has been restored automatically. Check the Home Assistant logs for details."
+      "update_failed": "The update failed. The previous version has been restored automatically. Check the Home Assistant logs for details.",
+      "user_has_account": "This person already uses another Culiplan account."
     },
     "abort": {
       "no_action": "No changes were made.",

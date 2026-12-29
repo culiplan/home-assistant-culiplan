@@ -821,6 +821,12 @@ class CuliplanPanel extends HTMLElement {
       case "no_entry":
         // Not linked yet → only re-linking helps.
         return [{ label: "Connect Culiplan", primary: true, onClick: this._reconnect }];
+      case "choose_account":
+        // Two or more accounts, none set to this user → choose in the settings.
+        return [
+          { label: "Open Culiplan settings", primary: true, onClick: this._reconnect },
+          { label: "Try again", primary: false, onClick: this._retry },
+        ];
       case "entry_error":
         // The entry failed to start (often: needs reauthentication).
         return [

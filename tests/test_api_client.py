@@ -183,18 +183,33 @@ class TestShoppingListNormalisation:
 
 class TestPantryNormalisation:
     @pytest.mark.asyncio
-    async def test_unwraps_data_key(self):
-        items = [{"id": "p1", "name": "Milk"}]
-        client = _make_client("get", _make_resp(json_payload={"data": items}))
-        result = await client.async_get_pantry_items()
-        assert result == items
+    async def test_reads_the_real_response_shape(self):
+        """Name and expiry sit elsewhere in the API than the entities expect."""
+        row = {
+            "id": "stock1",
+            "pantryItemId": "item1",
+            "quantity": 2,
+            "unit": "BOTTLE",
+            "expirationDate": "2026-12-30T00:00:00.000Z",
+            "pantryItem": {"id": "item1", "name": "Milk"},
+        }
+        payload = {"data": [row], "pagination": {"hasNextPage": False}}
+        client = _make_client("get", _make_resp(json_payload=payload))
+        (item,) = await client.async_get_pantry_items()
+        assert item["name"] == "Milk"
+        assert item["expiresAt"] == "2026-12-30T00:00:00.000Z"
+        assert item["pantryItemId"] == "item1"
 
     @pytest.mark.asyncio
-    async def test_bare_list_passthrough(self):
-        items = [{"id": "p1", "name": "Milk"}]
-        client = _make_client("get", _make_resp(json_payload=items))
-        result = await client.async_get_pantry_items()
-        assert result == items
+    async def test_reads_every_page(self):
+        client = _make_client("get", _make_resp(json_payload={}))
+        client._get = AsyncMock(
+            side_effect=[
+                {"data": [{"id": "a"}], "pagination": {"hasNextPage": True}},
+                {"data": [{"id": "b"}], "pagination": {"hasNextPage": False}},
+            ]
+        )
+        assert [i["id"] for i in await client.async_get_pantry_items()] == ["a", "b"]
 
     @pytest.mark.asyncio
     async def test_unexpected_type_returns_empty(self):
