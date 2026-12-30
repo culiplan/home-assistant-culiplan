@@ -61,6 +61,9 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._stopped = (
             False  # set by async_stop(); guards against post-unload reconnects
         )
+        # Culiplan refused the sign-in. Nothing works until the user signs in
+        # again, which reloads the entry and creates a new coordinator.
+        self._signed_out = False
 
     # ─── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -108,6 +111,8 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             pantry_items = await self.client.async_get_pantry_items()
         except PremiumRequiredError:
             _LOGGER.debug("Pantry not available on current plan; skipping")
+        except ConfigEntryAuthFailed:
+            raise
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Pantry fetch failed (continuing): %s", err)
 
@@ -116,6 +121,8 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             energy_today = await self.client.async_get_energy_today()
         except PremiumRequiredError:
             _LOGGER.debug("Energy data not available on current plan; skipping")
+        except ConfigEntryAuthFailed:
+            raise
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Energy fetch failed (continuing): %s", err)
 
@@ -213,6 +220,8 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             meal_plans = await self.client.async_get_meal_plans()
             self.async_set_updated_data({**(self.data or {}), "meal_plans": meal_plans})
+        except ConfigEntryAuthFailed as err:
+            self._handle_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh meal plans: %s", err)
 
@@ -222,11 +231,15 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.async_set_updated_data(
                 {**(self.data or {}), "shopping_lists": shopping_lists}
             )
+        except ConfigEntryAuthFailed as err:
+            self._handle_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh shopping lists: %s", err)
 
     async def async_refresh_pantry(self) -> None:
         """Read only the pantry again; the rest of the state stays as it is."""
+        if self._signed_out:
+            return
         await self._refresh_pantry()
 
     async def _refresh_pantry(self) -> None:
@@ -235,6 +248,8 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.async_set_updated_data(
                 {**(self.data or {}), "pantry_items": pantry_items}
             )
+        except ConfigEntryAuthFailed as err:
+            self._handle_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh pantry items: %s", err)
 
@@ -272,6 +287,8 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self.async_set_updated_data(
                     {**(self.data or {}), "active_cooking_session": None}
                 )
+        except ConfigEntryAuthFailed as err:
+            self._handle_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh cooking session: %s", err)
 
@@ -282,21 +299,26 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.async_set_updated_data(
                 {**(self.data or {}), "energy_today": energy_today}
             )
+        except ConfigEntryAuthFailed as err:
+            self._handle_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh energy today: %s", err)
 
     # ─── Reconnect logic ─────────────────────────────────────────────────────
 
     def _schedule_reconnect(self, delay: float = _RECONNECT_INITIAL_DELAY) -> None:
-        """Schedule reconnect with exponential backoff. No-op if stopped."""
-        if self._stopped:
+        """Schedule reconnect with exponential backoff.
+
+        No-op when stopped, or when the user has to sign in again first.
+        """
+        if self._stopped or self._signed_out:
             return
         if self._reconnect_task and not self._reconnect_task.done():
             return
 
         async def _reconnect_loop(initial_delay: float) -> None:
             wait = initial_delay
-            while not self._connected and not self._stopped:
+            while not (self._connected or self._stopped or self._signed_out):
                 _LOGGER.info("Reconnecting to Culiplan in %.0f s…", wait)
                 await asyncio.sleep(wait)
                 if self._stopped:
@@ -307,6 +329,9 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     await self._connect()
                     if self._connected:
                         return
+                except ConfigEntryAuthFailed as err:
+                    self._handle_signed_out(err)
+                    return
                 except Exception as err:
                     _LOGGER.warning("Reconnect attempt failed: %s", err)
                 wait = min(wait * _RECONNECT_FACTOR, _RECONNECT_MAX_DELAY)
@@ -316,6 +341,26 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _reconnect_loop(delay),
             name=f"{DOMAIN}_reconnect",
         )
+
+    # ─── Signed out ──────────────────────────────────────────────────────────
+
+    def _handle_signed_out(self, err: ConfigEntryAuthFailed) -> None:
+        """Ask the user to sign in again and stop trying with the refused key.
+
+        Home Assistant only turns ConfigEntryAuthFailed into its "sign in
+        again" notice during setup and full refreshes. Errors from the
+        reconnect loop and the partial refreshes have to report it themselves;
+        they used to log it and keep retrying forever.
+        """
+        if self._signed_out or self._stopped:
+            return
+        self._signed_out = True
+        _LOGGER.warning(
+            "Culiplan refused the sign-in; sign in again to reconnect: %s", err
+        )
+        self.last_update_success = False
+        self.async_update_listeners()
+        self.entry.async_start_reauth(self.hass)
 
     # ─── Token helpers ───────────────────────────────────────────────────────
 

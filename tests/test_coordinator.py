@@ -6,6 +6,7 @@ from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -629,3 +630,65 @@ async def test_pantry_is_read_again_until_unload(hass):
     async_fire_time_changed(hass, later + PANTRY_POLL_INTERVAL)
     await hass.async_block_till_done()
     coordinator.async_refresh_pantry.assert_awaited_once()
+
+
+# ─── Refused sign-in ───────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_reconnect_asks_to_sign_in_again_and_stops(coordinator, mock_entry):
+    """A refused refresh token ends the loop and starts reauth, once."""
+    coordinator._connect = AsyncMock(side_effect=ConfigEntryAuthFailed("refused"))
+
+    with patch("custom_components.culiplan.coordinator.asyncio.sleep", AsyncMock()):
+        coordinator._schedule_reconnect(delay=0)
+        await coordinator._reconnect_task
+
+    coordinator._connect.assert_awaited_once()
+    mock_entry.async_start_reauth.assert_called_once_with(coordinator.hass)
+    assert coordinator.last_update_success is False
+
+    coordinator._schedule_reconnect(delay=0)
+    assert coordinator._reconnect_task.done()
+    coordinator._connect.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("refresh", "method"),
+    [
+        ("_refresh_meal_plans", "async_get_meal_plans"),
+        ("_refresh_shopping_lists", "async_get_shopping_lists"),
+        ("_refresh_pantry", "async_get_pantry_items"),
+        ("_refresh_energy", "async_get_energy_today"),
+        ("_refresh_cooking_session", "async_get"),
+    ],
+)
+async def test_partial_refresh_asks_to_sign_in_again(
+    coordinator, mock_client, mock_entry, refresh, method
+):
+    """Partial refreshes report a refused sign-in instead of only logging it."""
+    getattr(mock_client, method).side_effect = ConfigEntryAuthFailed("refused")
+    await getattr(coordinator, refresh)()
+    await getattr(coordinator, refresh)()
+    mock_entry.async_start_reauth.assert_called_once_with(coordinator.hass)
+
+
+@pytest.mark.asyncio
+async def test_pantry_poll_rests_until_signed_in_again(coordinator, mock_client):
+    """The pantry poll makes no requests with a refused key."""
+    mock_client.async_get_pantry_items.side_effect = ConfigEntryAuthFailed("refused")
+    await coordinator.async_refresh_pantry()
+    await coordinator.async_refresh_pantry()
+    mock_client.async_get_pantry_items.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["async_get_pantry_items", "async_get_energy_today"])
+async def test_full_refresh_does_not_hide_a_refused_sign_in(
+    coordinator, mock_client, method
+):
+    """Optional slices may fail, but not because the sign-in was refused."""
+    getattr(mock_client, method).side_effect = ConfigEntryAuthFailed("refused")
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()

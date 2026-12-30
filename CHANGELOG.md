@@ -2,6 +2,13 @@
 
 All notable changes to the Culiplan Home Assistant integration are documented here. Format adheres to [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Home Assistant asks you to sign in again when Culiplan refuses the saved sign-in.** Until now it could keep trying in the background without telling you, while your calendar and shopping list stayed out of date. It now shows the notice right away and stops trying until you have signed in.
+- **A busy moment at Culiplan no longer asks you to sign in again.** Home Assistant waits and tries again.
+
 ## [0.16.7] - 2026-12-29
 
 ### Fixed

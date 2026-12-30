@@ -9,6 +9,11 @@ async_setup/async_setup_entry/async_unload_entry plumbing.
 
 from __future__ import annotations
 
+import aiohttp
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+
+from custom_components.culiplan import async_setup_entry
+
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
@@ -40,11 +45,12 @@ def test_read_manifest_version_returns_string():
 async def test_async_setup_imports_oauth_credential():
     """async_setup imports the public OAuth credential so the dialog never shows."""
     hass = MagicMock()
-    with patch(
-        "custom_components.culiplan.async_import_client_credential",
-        new=AsyncMock(),
-    ) as mock_import, patch(
-        "custom_components.culiplan.async_watch_accounts", new=AsyncMock()
+    with (
+        patch(
+            "custom_components.culiplan.async_import_client_credential",
+            new=AsyncMock(),
+        ) as mock_import,
+        patch("custom_components.culiplan.async_watch_accounts", new=AsyncMock()),
     ):
         result = await async_setup(hass, {})
     assert result is True
@@ -875,3 +881,29 @@ def test_read_manifest_version_falls_back_on_failure(monkeypatch):
 
     monkeypatch.setattr(const_mod, "_Path", _patched)
     assert const_mod._read_manifest_version() == "dev"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (400, ConfigEntryAuthFailed),
+        (401, ConfigEntryAuthFailed),
+        (408, ConfigEntryNotReady),
+        (429, ConfigEntryNotReady),
+        (503, ConfigEntryNotReady),
+    ],
+)
+async def test_only_a_refusal_asks_to_sign_in_again(hass, status, expected):
+    """Time-outs and "too many requests" are retried; they sign nobody out."""
+    session = MagicMock()
+    session.async_ensure_token_valid = AsyncMock(
+        side_effect=aiohttp.ClientResponseError(MagicMock(), (), status=status)
+    )
+    flow = "custom_components.culiplan.config_entry_oauth2_flow"
+    with (
+        patch(f"{flow}.async_get_config_entry_implementation", AsyncMock()),
+        patch(f"{flow}.OAuth2Session", return_value=session),
+        pytest.raises(expected),
+    ):
+        await async_setup_entry(hass, MagicMock())

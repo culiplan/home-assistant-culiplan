@@ -531,7 +531,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         try:
             await session.async_ensure_token_valid()
         except aiohttp.ClientResponseError as err:
-            if 400 <= err.status < 500:
+            # 408 and 429 say "later", not "never": they must not sign anyone out.
+            if 400 <= err.status < 500 and err.status not in (408, 429):
                 raise ConfigEntryAuthFailed(
                     "Culiplan rejected the OAuth refresh token; reauthentication required"
                 ) from err
