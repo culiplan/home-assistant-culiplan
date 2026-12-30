@@ -4,6 +4,8 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 
 ## [Unreleased]
 
+## [0.16.8] - 2026-12-30
+
 ### Fixed
 
 - **A busy moment at Culiplan no longer signs you out.** If Home Assistant restarted while Culiplan was too busy to answer, the integration stopped and asked you to sign in again. It now waits and connects by itself.
