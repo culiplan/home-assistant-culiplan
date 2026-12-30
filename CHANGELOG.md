@@ -6,8 +6,8 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 
 ### Fixed
 
-- **Home Assistant asks you to sign in again when Culiplan refuses the saved sign-in.** Until now it could keep trying in the background without telling you, while your calendar and shopping list stayed out of date. It now shows the notice right away and stops trying until you have signed in.
-- **A busy moment at Culiplan no longer asks you to sign in again.** Home Assistant waits and tries again.
+- **A busy moment at Culiplan no longer signs you out.** If Home Assistant restarted while Culiplan was too busy to answer, the integration stopped and asked you to sign in again. It now waits and connects by itself.
+- **Home Assistant asks you to sign in again when Culiplan refuses the saved sign-in.** Older Home Assistant versions could keep trying in the background without telling you, while your calendar and shopping list stayed out of date. The integration now asks right away on every version, stops trying until you have signed in, and no longer shows old data as if it were current.
 
 ## [0.16.7] - 2026-12-29
 
