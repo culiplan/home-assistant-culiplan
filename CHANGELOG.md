@@ -8,6 +8,7 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 
 ### Fixed
 
+- **Keeps the connection after a short network interruption.** Home Assistant asks Culiplan again within seconds. Without a connection the panel now says so, instead of asking you to link Culiplan again.
 - **A busy moment at Culiplan no longer signs you out.** If Home Assistant restarted while Culiplan was too busy to answer, the integration stopped and asked you to sign in again. It now waits and connects by itself.
 - **Home Assistant asks you to sign in again when Culiplan refuses the saved sign-in.** Older Home Assistant versions could keep trying in the background without telling you, while your calendar and shopping list stayed out of date. The integration now asks right away on every version, stops trying until you have signed in, and no longer shows old data as if it were current.
 
