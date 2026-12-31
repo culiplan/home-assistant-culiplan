@@ -115,6 +115,19 @@ async def test_a_lost_answer_is_asked_again(
     waits.assert_awaited_once_with(sign_in.REFRESH_RETRY_DELAYS[0])
 
 
+@pytest.mark.asyncio
+async def test_a_repeated_token_is_not_used_too_long(
+    entry, session, aioclient_mock, waits
+):
+    """Its 15 minutes started at the first attempt, not when it arrived."""
+    _answers(aioclient_mock, TimeoutError(), {"json": NEW_TOKEN})
+    now = dt_util.utcnow().timestamp()
+    with patch.object(sign_in, "monotonic", side_effect=[100, 140]):
+        await sign_in.async_ensure_signed_in(session)
+    assert entry.data["token"]["expires_at"] == pytest.approx(now + 900 - 40, abs=5)
+    assert entry.data["token"]["refresh_token"] == "key-2"
+
+
 def test_every_attempt_starts_while_culiplan_repeats_its_answer():
     """Culiplan repeats a lost answer for 60 seconds."""
     delays = sign_in.REFRESH_RETRY_DELAYS

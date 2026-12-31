@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from time import monotonic
 
 import aiohttp
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
@@ -33,10 +34,13 @@ async def async_ensure_signed_in(session: OAuth2Session) -> None:
     Raises ConfigEntryAuthFailed when Culiplan refuses the refresh token: only
     signing in again helps. Raises ConfigEntryNotReady for anything temporary.
     """
-    for delay in (*REFRESH_RETRY_DELAYS, None):
+    started = monotonic()
+    for attempt, delay in enumerate((*REFRESH_RETRY_DELAYS, None)):
         try:
             async with asyncio.timeout(REFRESH_TIMEOUT):
                 await session.async_ensure_token_valid()
+            if attempt:
+                _expire_sooner(session, monotonic() - started)
             return
         except aiohttp.ClientResponseError as err:
             # 408 and 429 say "later", not "never": they must not sign anyone out.
@@ -55,3 +59,16 @@ async def async_ensure_signed_in(session: OAuth2Session) -> None:
                 ) from err
         _LOGGER.debug("No answer to the token refresh; trying again in %s s", delay)
         await asyncio.sleep(delay)
+
+
+def _expire_sooner(session: OAuth2Session, seconds: float) -> None:
+    """Count the lifetime of a repeated token from the first attempt.
+
+    Culiplan repeats its answer unchanged, "valid for 15 minutes" included.
+    Using the token too long gets a refusal that looks like being signed out.
+    """
+    entry = session.config_entry
+    token = {**session.token, "expires_at": session.token["expires_at"] - seconds}
+    session.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "token": token}
+    )
