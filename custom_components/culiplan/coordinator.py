@@ -63,7 +63,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         # Culiplan refused the sign-in. Nothing works until the user signs in
         # again, which reloads the entry and creates a new coordinator.
-        self._signed_out = False
+        self.signed_out = False
 
     # ─── Lifecycle ────────────────────────────────────────────────────────────
 
@@ -221,7 +221,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             meal_plans = await self.client.async_get_meal_plans()
             self.async_set_updated_data({**(self.data or {}), "meal_plans": meal_plans})
         except ConfigEntryAuthFailed as err:
-            self._handle_signed_out(err)
+            self.async_set_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh meal plans: %s", err)
 
@@ -232,13 +232,13 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 {**(self.data or {}), "shopping_lists": shopping_lists}
             )
         except ConfigEntryAuthFailed as err:
-            self._handle_signed_out(err)
+            self.async_set_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh shopping lists: %s", err)
 
     async def async_refresh_pantry(self) -> None:
         """Read only the pantry again; the rest of the state stays as it is."""
-        if self._signed_out:
+        if self.signed_out:
             return
         await self._refresh_pantry()
 
@@ -249,7 +249,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 {**(self.data or {}), "pantry_items": pantry_items}
             )
         except ConfigEntryAuthFailed as err:
-            self._handle_signed_out(err)
+            self.async_set_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh pantry items: %s", err)
 
@@ -288,7 +288,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     {**(self.data or {}), "active_cooking_session": None}
                 )
         except ConfigEntryAuthFailed as err:
-            self._handle_signed_out(err)
+            self.async_set_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh cooking session: %s", err)
 
@@ -300,7 +300,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 {**(self.data or {}), "energy_today": energy_today}
             )
         except ConfigEntryAuthFailed as err:
-            self._handle_signed_out(err)
+            self.async_set_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh energy today: %s", err)
 
@@ -311,14 +311,14 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         No-op when stopped, or when the user has to sign in again first.
         """
-        if self._stopped or self._signed_out:
+        if self._stopped or self.signed_out:
             return
         if self._reconnect_task and not self._reconnect_task.done():
             return
 
         async def _reconnect_loop(initial_delay: float) -> None:
             wait = initial_delay
-            while not (self._connected or self._stopped or self._signed_out):
+            while not (self._connected or self._stopped or self.signed_out):
                 _LOGGER.info("Reconnecting to Culiplan in %.0f s…", wait)
                 await asyncio.sleep(wait)
                 if self._stopped:
@@ -330,7 +330,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     if self._connected:
                         return
                 except ConfigEntryAuthFailed as err:
-                    self._handle_signed_out(err)
+                    self.async_set_signed_out(err)
                     return
                 except Exception as err:
                     _LOGGER.warning("Reconnect attempt failed: %s", err)
@@ -344,7 +344,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     # ─── Signed out ──────────────────────────────────────────────────────────
 
-    def _handle_signed_out(self, err: ConfigEntryAuthFailed) -> None:
+    def async_set_signed_out(self, err: ConfigEntryAuthFailed) -> None:
         """Ask the user to sign in again and stop trying with the refused key.
 
         Home Assistant only turns ConfigEntryAuthFailed into its "sign in
@@ -352,9 +352,9 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         reconnect loop and the partial refreshes have to report it themselves;
         they used to log it and keep retrying forever.
         """
-        if self._signed_out or self._stopped:
+        if self.signed_out or self._stopped:
             return
-        self._signed_out = True
+        self.signed_out = True
         _LOGGER.warning(
             "Culiplan refused the sign-in; sign in again to reconnect: %s", err
         )

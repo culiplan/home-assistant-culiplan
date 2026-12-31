@@ -7,7 +7,6 @@ import logging
 from pathlib import Path
 from typing import Any, cast
 
-import aiohttp
 import yaml
 from homeassistant.components.application_credentials import (
     ClientCredential,
@@ -16,7 +15,7 @@ from homeassistant.components.application_credentials import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import (
     aiohttp_client,
     config_entry_oauth2_flow,
@@ -48,6 +47,7 @@ from .services import (
     async_register_services,
     async_unregister_services,
 )
+from .sign_in import async_ensure_signed_in
 
 
 # ─── Lovelace resource auto-registration (task-1408) ─────────────────────────
@@ -518,33 +518,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
 
-    async def _async_refresh_or_reauth() -> None:
-        """Refresh the token, mapping failures to HA's config-entry exceptions.
-
-        A 4xx from the token endpoint means the refresh token is gone server-side
-        (revoked, expired, or rotated away) — only reauth can recover, so raise
-        ConfigEntryAuthFailed to surface HA's reauthentication repair instead of
-        a permanent silent setup-retry loop. 5xx / network errors are transient.
-        OAuth2TokenRequestReauthError subclasses aiohttp.ClientResponseError, so
-        this also covers HA cores that raise the plain aiohttp error.
-        """
-        try:
-            await session.async_ensure_token_valid()
-        except aiohttp.ClientResponseError as err:
-            # 408 and 429 say "later", not "never": they must not sign anyone out.
-            if 400 <= err.status < 500 and err.status not in (408, 429):
-                raise ConfigEntryAuthFailed(
-                    "Culiplan rejected the OAuth refresh token; reauthentication required"
-                ) from err
-            raise ConfigEntryNotReady(
-                f"Culiplan token endpoint returned {err.status}"
-            ) from err
-        except aiohttp.ClientError as err:
-            raise ConfigEntryNotReady(
-                f"Could not reach the Culiplan token endpoint: {err}"
-            ) from err
-
-    await _async_refresh_or_reauth()
+    await async_ensure_signed_in(session)
 
     async def _async_token() -> str:
         """Ensure the OAuth token is valid (refresh if near expiry) and return it.
@@ -552,10 +526,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         Shared by the REST client and the Socket.IO coordinator so a single
         OAuth2Session owns refresh — avoids two sessions racing a rotation and
         keeps long-lived entries from 401-ing once the initial token ages out.
-        ConfigEntryAuthFailed raised here propagates through the coordinator,
-        which triggers HA's reauth flow.
+
+        Every request passes here, so this is where a refused refresh token
+        stops everything until the user has signed in again.
         """
-        await _async_refresh_or_reauth()
+        if coordinator.signed_out:
+            raise ConfigEntryAuthFailed("Sign in to Culiplan again to reconnect")
+        try:
+            await async_ensure_signed_in(session)
+        except ConfigEntryAuthFailed as err:
+            coordinator.async_set_signed_out(err)
+            raise
         return cast(str, session.token["access_token"])
 
     client = CuliplanApiClient(

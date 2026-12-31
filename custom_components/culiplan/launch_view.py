@@ -52,10 +52,12 @@ from aiohttp import ClientTimeout, web
 from homeassistant.components.http import HomeAssistantView  # type: ignore[attr-defined]
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import aiohttp_client, config_entry_oauth2_flow
 
 from .const import BASE_URL, CONF_HA_USER_ID, WEB_URL
 from .helpers import enabled_entries, is_shared
+from .sign_in import async_ensure_signed_in
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -155,9 +157,19 @@ class CuliplanLaunchView(HomeAssistantView):
             session = config_entry_oauth2_flow.OAuth2Session(
                 self._hass, entry, implementation
             )
-            await session.async_ensure_token_valid()
+            await async_ensure_signed_in(session)
             access_token: str = session.token["access_token"]
+        except ConfigEntryNotReady as err:
+            # Temporary: linking again would not help.
+            _LOGGER.warning("[culiplan][launch] Could not reach Culiplan: %s", err)
+            return web.Response(
+                status=502,
+                content_type="application/json",
+                text='{"error": "network_error", "message": "Could not reach Culiplan. Check your internet connection."}',
+            )
         except Exception as err:  # noqa: BLE001 — token problems must not surface raw stack
+            if isinstance(err, ConfigEntryAuthFailed):
+                entry.async_start_reauth(self._hass)
             _LOGGER.warning("[culiplan][launch] Could not obtain access token: %s", err)
             return web.Response(
                 status=503,
