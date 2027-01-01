@@ -59,30 +59,22 @@ def test_build_tools_non_empty_and_well_formed() -> None:
         )
 
 
-def test_register_llm_api_is_idempotent() -> None:
-    """Calling register twice must not raise (integration reload safety)."""
-    hass = MagicMock()
-    hass.data = {}
+async def test_the_tools_are_there_after_a_reload(hass):
+    """Registered once for all accounts, and again after the last one left."""
+    from homeassistant.helpers import llm as ha_llm
+
+    def registered() -> int:
+        return [api.id for api in ha_llm.async_get_apis(hass)].count(LLM_API_ID)
+
+    async_unregister_llm_api(hass)  # nothing there yet
     async_register_llm_api(hass)
-    # Second call: HA's async_register_api would raise; our wrapper must not.
+    async_register_llm_api(hass)  # second account
+    first = hass.data["culiplan_llm_unregister"]
+    async_unregister_llm_api(hass)
+    assert registered() == 0
     async_register_llm_api(hass)
-
-
-def test_unregister_llm_api_pops_singleton_entry() -> None:
-    """Unregister must remove the API id from hass.data['llm']."""
-    hass = MagicMock()
-    hass.data = {"llm": {LLM_API_ID: object(), "other-api": object()}}
-    async_unregister_llm_api(hass)
-    assert LLM_API_ID not in hass.data["llm"]
-    assert "other-api" in hass.data["llm"]
-
-
-def test_unregister_llm_api_safe_when_missing() -> None:
-    """Unregister must be a no-op when nothing is registered yet."""
-    hass = MagicMock()
-    hass.data = {}
-    # Must not raise.
-    async_unregister_llm_api(hass)
+    assert registered() == 1
+    assert hass.data["culiplan_llm_unregister"] is not first
 
 
 @pytest.mark.asyncio

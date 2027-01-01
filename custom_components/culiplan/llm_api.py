@@ -14,15 +14,6 @@ Architecture notes:
   understanding and tool selection. Culiplan's own AI dispatcher still
   handles tools like ``suggest_meal`` (Premium gating, BYOK key routing,
   cloud / local model selection are all preserved).
-- ``hass.data["llm"]`` is the singleton dict where registered APIs live
-  (see ``homeassistant.helpers.llm._async_get_apis``). HA does NOT expose
-  an ``async_unregister_api`` helper, so on integration unload we pop our
-  entry directly from that dict to avoid orphaning a stale API instance
-  across reloads.
-- ``llm.async_register_api`` has been available since HA 2024.6; the
-  integration's compatibility floor (2024.10) covers it. The import is
-  wrapped in a try/except for forward compatibility — if HA ever moves
-  the helper, the integration logs a graceful message and continues.
 """
 
 from __future__ import annotations
@@ -47,6 +38,7 @@ _LOGGER = logging.getLogger(__name__)
 # Public ID for the registered API. HA addresses APIs by this string in
 # Conversation Agent settings ("Control Home Assistant" dropdown).
 LLM_API_ID = f"{DOMAIN}-llm"
+_UNREGISTER = f"{DOMAIN}_llm_unregister"
 
 # Prompt fragment injected into the system prompt of any LLM that has
 # selected this API. Kept short — HA already includes a generic preamble.
@@ -608,28 +600,12 @@ def _filter_expiring(
 
 
 def async_register_llm_api(hass: HomeAssistant) -> None:
-    """Register Culiplan as an HA LLM API.
-
-    Idempotent across reloads: if the API id is already present in the
-    singleton dict, we leave it alone rather than raising. HA's
-    ``async_register_api`` itself raises on duplicate registration —
-    that's fine on first setup but breaks integration reload, so we
-    pre-check.
-    """
+    """Register Culiplan as an HA LLM API, once for all accounts."""
+    if _UNREGISTER in hass.data:
+        return
     try:
-        apis = hass.data.get("llm", {})
-        if LLM_API_ID in apis:
-            _LOGGER.debug(
-                "[culiplan] LLM API '%s' already registered; skipping",
-                LLM_API_ID,
-            )
-            return
-        llm.async_register_api(hass, CuliplanLLMAPI(hass))
-        _LOGGER.info(
-            "[culiplan] Registered LLM API '%s' with %d tools",
-            LLM_API_ID,
-            len(_build_tools()),
-        )
+        hass.data[_UNREGISTER] = llm.async_register_api(hass, CuliplanLLMAPI(hass))
+        _LOGGER.info("[culiplan] Registered LLM API '%s'", LLM_API_ID)
     except Exception as err:  # noqa: BLE001
         # Non-fatal: integration still works without the LLM surface.
         _LOGGER.warning(
@@ -641,13 +617,6 @@ def async_register_llm_api(hass: HomeAssistant) -> None:
 
 
 def async_unregister_llm_api(hass: HomeAssistant) -> None:
-    """Remove Culiplan from the HA LLM API registry.
-
-    HA does not expose an ``async_unregister_api`` helper; we pop the
-    entry from the singleton dict directly. ``hass.data["llm"]`` is the
-    dict returned by ``_async_get_apis`` (see helpers/llm.py).
-    """
-    apis = hass.data.get("llm")
-    if isinstance(apis, dict):
-        apis.pop(LLM_API_ID, None)
-        _LOGGER.debug("[culiplan] Deregistered LLM API '%s'", LLM_API_ID)
+    """Remove Culiplan from the HA LLM API registry."""
+    if unregister := hass.data.pop(_UNREGISTER, None):
+        unregister()
