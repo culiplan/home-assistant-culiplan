@@ -401,6 +401,8 @@ class CuliplanApiClient:
     async def _get(self, path: str) -> Any:
         async with self._request("get", path) as resp:
             self._raise_for_status(resp.status, path)
+            if resp.status == 403:
+                await self._async_refusal(resp)
             resp.raise_for_status()
             return await resp.json()
 
@@ -408,21 +410,7 @@ class CuliplanApiClient:
         async with self._request("post", path, payload) as resp:
             self._raise_for_status(resp.status, path)
             if resp.status == 403:
-                # Read the body before raise_for_status() so we can inspect
-                # the structured {error, feature, upgradeUrl} payload and raise
-                # a typed PremiumRequiredError (task-1416).
-                try:
-                    body: dict[str, Any] = await resp.json()
-                except Exception:
-                    body = {}
-                if body.get("error") == "premium_required":
-                    raise PremiumRequiredError(
-                        feature=body.get("feature", "unknown"),
-                        upgrade_url=body.get(
-                            "upgradeUrl",
-                            "https://culiplan.com/premium?source=ha",
-                        ),
-                    )
+                body = await self._async_refusal(resp)
                 # Non-premium 403 (e.g. forbidden scope) — raise as generic HA error
                 raise HomeAssistantError(
                     translation_domain=DOMAIN,
@@ -454,6 +442,8 @@ class CuliplanApiClient:
     async def _patch(self, path: str, payload: dict[str, Any]) -> Any:
         async with self._request("patch", path, payload) as resp:
             self._raise_for_status(resp.status, path)
+            if resp.status == 403:
+                await self._async_refusal(resp)
             resp.raise_for_status()
             return await resp.json()
 
@@ -461,6 +451,22 @@ class CuliplanApiClient:
         async with self._request("delete", path) as resp:
             self._raise_for_status(resp.status, path)
             resp.raise_for_status()
+
+    @staticmethod
+    async def _async_refusal(resp: ClientResponse) -> dict[str, Any]:
+        """Return why Culiplan refused; raise when the account lacks the feature."""
+        try:
+            body: dict[str, Any] = await resp.json()
+        except Exception:  # noqa: BLE001
+            body = {}
+        if body.get("error") == "premium_required":
+            raise PremiumRequiredError(
+                feature=body.get("feature", "unknown"),
+                upgrade_url=body.get(
+                    "upgradeUrl", "https://culiplan.com/premium?source=ha"
+                ),
+            )
+        return body
 
     @staticmethod
     def _raise_for_status(status: int, path: str) -> None:

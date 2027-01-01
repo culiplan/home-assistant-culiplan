@@ -93,6 +93,15 @@ class TestPremiumRequired:
         assert "culiplan.com" in excinfo.value.upgrade_url
 
     @pytest.mark.asyncio
+    async def test_reading_and_changing_map_it_too(self):
+        refused = {"error": "premium_required", "feature": "cooking.session"}
+        resp = _make_resp(status=403, json_payload=refused)
+        with pytest.raises(PremiumRequiredError):
+            await _make_client("get", resp).async_get_cooking_session()
+        with pytest.raises(PremiumRequiredError):
+            await _make_client("patch", resp)._patch("/api/cooking-sessions/s1", {})
+
+    @pytest.mark.asyncio
     async def test_403_non_premium_raises_homeassistant_error(self):
         resp = _make_resp(
             status=403,
