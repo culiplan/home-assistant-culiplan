@@ -20,6 +20,7 @@ Needs Home Assistant 2025.2 or newer. Older versions could not install the last 
 - **Reconfigure notices when you sign in with another Culiplan account.**
 - **Removing an account ends its sign-in at Culiplan**, and removing the last one takes Culiplan out of the sidebar.
 - **Only administrators can have a blueprint made**, because it adds a file to Home Assistant.
+- **The panel can only update Culiplan itself.**
 - **Ready for the coming Home Assistant versions:** the tools for assistants have the form that Home Assistant will require from 2027.10.
 
 ## [0.16.8] - 2026-12-30

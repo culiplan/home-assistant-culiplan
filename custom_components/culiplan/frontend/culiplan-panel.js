@@ -480,7 +480,8 @@ class CuliplanPanel extends HTMLElement {
       if (data.type !== "culiplan.haUpdateCommand") return;
       if (!this._hass || typeof this._hass.callService !== "function") return;
 
-      const entityId = data.entityId;
+      // Our own entity, whatever the message says.
+      const entityId = this._findUpdateEntity()?.entity_id;
       const post = (extra) => {
         if (iframe.contentWindow) {
           iframe.contentWindow.postMessage(

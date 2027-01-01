@@ -247,3 +247,9 @@ def test_entry_error_offers_settings_not_connect() -> None:
 def test_define_is_guarded_against_module_re_import() -> None:
     source = PANEL_JS.read_text(encoding="utf-8")
     assert 'if (!customElements.get("culiplan-panel"))' in source
+
+
+def test_the_website_cannot_choose_what_is_updated() -> None:
+    source = PANEL_JS.read_text(encoding="utf-8")
+    assert "data.entityId" not in source
+    assert "const entityId = this._findUpdateEntity()?.entity_id;" in source
