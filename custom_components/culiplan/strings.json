@@ -227,7 +227,7 @@
     },
     "set_recipe_timer": {
       "name": "Set a recipe timer",
-      "description": "Adds a named timer to the active cooking session and starts the HA timer entity."
+      "description": "Sets a named timer for the recipe you are cooking. When the time is up you get a notification and the event culiplan_recipe_timer_finished."
     },
     "cancel_recipe_timer": {
       "name": "Cancel a recipe timer",
@@ -389,14 +389,17 @@
     "no_paused_cooking_session": {
       "message": "No paused cooking session found. Nothing to resume."
     },
-    "paused_session_fetch_failed": {
-      "message": "Failed to fetch paused session: {error}"
-    },
     "timer_not_found": {
       "message": "No timer with label or id {label_or_id} found in the active session."
     },
     "no_account_for_person": {
       "message": "There is no Culiplan account set to you in this home. An administrator can choose who uses which account in the Culiplan settings."
+    },
+    "recipe_without_steps": {
+      "message": "This recipe has no steps, so it cannot be cooked step by step."
+    },
+    "recipe_timer_finished": {
+      "message": "The {label} timer is done."
     }
   }
 }

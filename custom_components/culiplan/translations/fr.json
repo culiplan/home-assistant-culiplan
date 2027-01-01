@@ -30,30 +30,213 @@
     "abort": {
       "already_configured": "Culiplan est déjà configuré",
       "oauth_error": "Erreur OAuth : {error}",
-      "missing_configuration": "Intégration non configurée. Veuillez la configurer dans l'interface."
+      "missing_configuration": "Intégration non configurée. Veuillez la configurer dans l'interface.",
+      "wrong_account": "Vous vous êtes connecté avec un autre compte Culiplan que celui que vous reconfigurez. Réessayez avec le même compte, ou supprimez ce compte et ajoutez le nouveau.",
+      "reconfigure_successful": "Culiplan a été reconfiguré. Vos entités existantes sont conservées."
     }
   },
   "options": {
     "step": {
       "init": {
+        "title": "Paramètres de Culiplan",
+        "description": "Réglez les alertes du garde-manger, l'IA et le diagnostic.\n\nMode IA actuel : **{current_ai_mode}**.",
         "data": {
+          "expiry_days": "Anticipation des dates limites (jours)",
+          "expiry_hours": "Alerte avant la date limite (heures)",
+          "debug_ai": "Journal IA détaillé",
+          "auto_update": "Mettre à jour Culiplan automatiquement",
           "advanced_ai": "Changer le mode IA",
+          "check_for_update": "Rechercher des mises à jour",
           "ha_user_id": "Utilisé par",
           "share_account": "Partager avec toute la maison"
         },
         "data_description": {
+          "expiry_days": "Nombre de jours pris en compte par le capteur des articles bientôt périmés (1 à 30 jours, 3 par défaut).",
+          "expiry_hours": "Nombre d'heures avant la date limite où l'alerte se déclenche (1 à 168 heures, 48 par défaut).",
+          "debug_ai": "Conserve les questions et réponses de l'IA pendant 24 h dans le dossier de configuration de Home Assistant. Désactivé par défaut.",
+          "auto_update": "Si cette option est activée (par défaut), Culiplan installe lui-même les nouvelles versions. Home Assistant n'est pas redémarré : un message dans les Paramètres vous invite à le faire quand cela vous convient. Les fichiers étant partagés, la désactiver pour un compte Culiplan la désactive pour tous.",
           "advanced_ai": "L'IA Cloud est le mode par défaut. Activez cette option pour utiliser votre propre clé API ou un modèle local.",
+          "check_for_update": "Vérifie sur GitHub s'il existe une version plus récente, à installer en un clic. Ni HACS ni terminal nécessaires.",
           "ha_user_id": "La personne qui voit ce compte dans le panneau Culiplan. Si vous choisissez quelqu'un ici, son autre compte ne lui est plus attribué. Laissez vide si personne ne l'utilise.",
           "share_account": "Toute personne qui ouvre le panneau Culiplan dans ce Home Assistant voit alors ce compte."
         }
       },
       "advanced_ai": {
         "title": "Mode IA",
-        "description": "Choisissez comment fonctionnent les fonctions IA de Culiplan.\n\n**Cloud** (par défaut) : Culiplan traite les requêtes IA pour vous. Gratuit, rien à configurer.\n**Votre propre clé** : votre clé API reste dans Home Assistant et les requêtes vont directement au fournisseur d'IA. Culiplan ne voit jamais la clé.\n**Local** : les requêtes vont vers votre propre serveur Ollama ou LM Studio."
+        "description": "Choisissez comment fonctionnent les fonctions IA de Culiplan.\n\n**Cloud** (par défaut) : Culiplan traite les requêtes IA pour vous. Gratuit, rien à configurer.\n**Votre propre clé** : votre clé API reste dans Home Assistant et les requêtes vont directement au fournisseur d'IA. Culiplan ne voit jamais la clé.\n**Local** : les requêtes vont vers votre propre serveur Ollama ou LM Studio.",
+        "data": {
+          "ai_mode": "Mode IA"
+        }
+      },
+      "advanced_ai_byok": {
+        "title": "Utiliser votre propre clé",
+        "description": "Indiquez le fournisseur et la clé API que Culiplan doit utiliser. La clé est conservée uniquement dans Home Assistant. Culiplan ne la voit jamais.",
+        "data": {
+          "byok_provider": "Fournisseur d'IA",
+          "byok_api_key": "Clé API"
+        },
+        "data_description": {
+          "byok_api_key": "Conservée uniquement dans Home Assistant, jamais envoyée à Culiplan."
+        }
+      },
+      "advanced_ai_local": {
+        "title": "IA locale",
+        "description": "Reliez Culiplan à votre propre serveur Ollama ou LM Studio.",
+        "data": {
+          "local_endpoint": "Adresse de l'IA locale",
+          "local_model": "Nom du modèle"
+        },
+        "data_description": {
+          "local_endpoint": "p. ex. http://localhost:11434",
+          "local_model": "p. ex. llama3.2"
+        }
+      },
+      "advanced_ai_local_remote_warning": {
+        "title": "IA sur un autre appareil",
+        "description": "L'adresse **{endpoint}** est celle d'un autre appareil. Vos requêtes IA (qui peuvent contenir des recettes, des menus et le contenu du garde-manger) seront envoyées à cette adresse par votre réseau.\n\nSi c'est voulu, par exemple un serveur chez vous, cochez la case et continuez. En cas de doute, revenez en arrière et utilisez `localhost`.",
+        "data": {
+          "confirmed": "J'ai compris et je veux continuer"
+        }
+      },
+      "update": {
+        "title": "Mettre à jour Culiplan",
+        "description": "Mise à jour disponible : **{current}** → **{latest}**. Home Assistant vous demandera ensuite de redémarrer.\n\n{notes}",
+        "data": {
+          "confirm": "Mettre à jour maintenant"
+        },
+        "data_description": {
+          "confirm": "Télécharge la nouvelle version depuis GitHub, la vérifie et l'installe. En cas de problème, votre version actuelle reste en place. La nouvelle version est utilisée après le redémarrage de Home Assistant."
+        }
+      }
+    },
+    "error": {
+      "byok_provider_required": "Choisissez un fournisseur d'IA pour utiliser votre propre clé.",
+      "byok_key_required": "Saisissez une clé API.",
+      "byok_key_invalid": "La clé API est incorrecte ou a été refusée par le fournisseur. Vérifiez-la et réessayez. Détails : {error_detail}",
+      "byok_validation_error": "Un problème est survenu lors de la vérification de la clé. Réessayez. Détails : {error_detail}",
+      "local_endpoint_unreachable": "L'IA locale est injoignable. Vérifiez l'adresse et que le serveur fonctionne.",
+      "local_endpoint_invalid": "Cette adresse n'est pas valide. Utilisez la forme http://hôte:port (p. ex. http://localhost:11434).",
+      "update_check_failed": "Impossible de joindre GitHub pour rechercher des mises à jour. Vérifiez votre connexion Internet et réessayez.",
+      "update_failed": "La mise à jour a échoué. Votre version précédente est toujours en place. Consultez le journal de Home Assistant pour plus de détails."
+    },
+    "abort": {
+      "no_action": "Aucune modification n'a été faite.",
+      "up_to_date": "Vous avez déjà la dernière version de Culiplan.",
+      "update_check_failed": "Impossible de joindre GitHub pour rechercher des mises à jour. Vérifiez votre connexion Internet et réessayez.",
+      "update_started": "Culiplan est à jour. Redémarrez Home Assistant pour utiliser la nouvelle version : le bouton se trouve dans les Paramètres."
+    }
+  },
+  "services": {
+    "suggest_meal": {
+      "name": "Proposer un repas",
+      "description": "Demande à Culiplan AI de proposer un repas. Déclenche l'événement culiplan_suggest_meal_result et affiche une notification.",
+      "fields": {
+        "constraints": {
+          "name": "Contraintes",
+          "description": "Régime ou préférences en texte libre, p. ex. \"végétarien, moins de 30 minutes\"."
+        },
+        "meal_slot": {
+          "name": "Moment du repas",
+          "description": "Le repas concerné (petit-déjeuner, déjeuner, dîner, en-cas)."
+        },
+        "max_time_minutes": {
+          "name": "Temps de cuisine maximal (minutes)",
+          "description": "Durée totale maximale de préparation, en minutes."
+        }
+      }
+    },
+    "fill_shopping_list": {
+      "name": "Remplir la liste de courses",
+      "description": "Demande à Culiplan AI de remplir la liste de courses pour les repas prévus de la semaine choisie. Déclenche l'événement culiplan_fill_shopping_list_result.",
+      "fields": {
+        "week_offset": {
+          "name": "Semaine",
+          "description": "Semaine concernée (0 = cette semaine, 1 = semaine prochaine, -1 = semaine dernière)."
+        }
+      }
+    },
+    "pantry_add": {
+      "name": "Ajouter au garde-manger",
+      "description": "Ajoute un produit à votre garde-manger Culiplan, comme si vous disiez \"ajoute du lait au frigo\". Les produits existants sont reconnus par leur nom ; une nouvelle ligne est créée avec la quantité, l'unité, l'emplacement et la date limite.",
+      "fields": {
+        "name": {
+          "name": "Produit",
+          "description": "Ce que vous ajoutez, p. ex. \"lait\" ou \"riz basmati\"."
+        },
+        "quantity": {
+          "name": "Quantité",
+          "description": "Quantité à ajouter. 1 par défaut."
+        },
+        "unit": {
+          "name": "Unité",
+          "description": "L'unité : piece, g, kg, ml, l ou pack. Par défaut piece (pièce)."
+        },
+        "location": {
+          "name": "Emplacement",
+          "description": "Où le produit est rangé : pantry (garde-manger), fridge (réfrigérateur), freezer (congélateur), counter (plan de travail), spice_rack (étagère à épices) ou other (autre). Par défaut pantry."
+        },
+        "expiration_days": {
+          "name": "Se conserve (jours)",
+          "description": "Nombre de jours de conservation à partir d'aujourd'hui. Laissez vide si vous ne savez pas."
+        }
+      }
+    },
+    "start_cooking_mode": {
+      "name": "Démarrer le mode cuisine",
+      "description": "Lance la cuisine pas à pas avec la recette choisie."
+    },
+    "advance_cooking_step": {
+      "name": "Étape suivante",
+      "description": "Avance d'une étape dans la recette en cours."
+    },
+    "set_recipe_timer": {
+      "name": "Régler un minuteur",
+      "description": "Règle un minuteur nommé pour la recette en cours. À la fin, vous recevez une notification et l'événement culiplan_recipe_timer_finished."
+    },
+    "cancel_recipe_timer": {
+      "name": "Annuler un minuteur",
+      "description": "Supprime un minuteur de la recette en cours."
+    },
+    "pause_cooking_mode": {
+      "name": "Mettre le mode cuisine en pause",
+      "description": "Met en pause la recette en cours."
+    },
+    "resume_cooking_mode": {
+      "name": "Reprendre le mode cuisine",
+      "description": "Reprend la dernière recette mise en pause."
+    },
+    "complete_cooking_mode": {
+      "name": "Terminer le mode cuisine",
+      "description": "Marque la recette en cours comme terminée."
+    },
+    "generate_blueprint": {
+      "name": "Créer un blueprint d'automatisation",
+      "description": "Crée avec Culiplan AI un blueprint d'automatisation Home Assistant à partir de votre description.",
+      "fields": {
+        "prompt": {
+          "name": "Description",
+          "description": "Décrivez simplement l'automatisation que vous voulez."
+        },
+        "available_entities": {
+          "name": "Entités disponibles",
+          "description": "Identifiants des entités de votre Home Assistant qui peuvent être utilisées (100 au maximum)."
+        },
+        "install": {
+          "name": "Installer le blueprint",
+          "description": "Enregistre le blueprint dans config/blueprints/automation/culiplan/ et recharge les blueprints."
+        }
       }
     }
   },
   "issues": {
+    "reauth_required": {
+      "title": "Reconnectez-vous à Culiplan",
+      "description": "Votre session Culiplan a expiré. [Reconnectez-vous]({url})."
+    },
+    "pantry_barcode_not_found": {
+      "title": "Culiplan : code-barres introuvable dans le garde-manger",
+      "description": "Le code-barres {barcode} a été scanné, mais ne correspond à aucun produit de votre garde-manger Culiplan. Ajoutez dans Culiplan un produit avec ce code, puis scannez-le à nouveau : ce message disparaîtra."
+    },
     "feature_unavailable": {
       "title": "Une fonction Culiplan n'est pas disponible",
       "description": "**{feature}** n'est pas disponible pour votre compte Culiplan. Si vous pensez qu'il s'agit d'une erreur, [contactez le support Culiplan]({support_url})."
@@ -170,14 +353,17 @@
     "no_paused_cooking_session": {
       "message": "Aucune session de cuisine en pause trouvée. Rien à reprendre."
     },
-    "paused_session_fetch_failed": {
-      "message": "Échec de la récupération de la session en pause : {error}"
-    },
     "timer_not_found": {
       "message": "Aucun minuteur avec le libellé ou l'ID {label_or_id} dans la session active."
     },
     "no_account_for_person": {
       "message": "Aucun compte Culiplan ne vous est attribué dans cette maison. Un administrateur peut choisir qui utilise quel compte dans les paramètres de Culiplan."
+    },
+    "recipe_without_steps": {
+      "message": "Cette recette n'a pas d'étapes et ne peut donc pas être cuisinée pas à pas."
+    },
+    "recipe_timer_finished": {
+      "message": "Le minuteur pour {label} est terminé."
     }
   }
 }

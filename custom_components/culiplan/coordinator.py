@@ -11,13 +11,14 @@ from typing import Any
 import socketio
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .ai.types import PremiumRequiredError
 from .api import CuliplanApiClient
 from .const import BASE_URL, DOMAIN
+from .recipe_timers import RecipeTimers
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         self.client = client
         self.entry = entry
+        self.recipe_timers = RecipeTimers(hass)
         self._sio: socketio.AsyncClient | None = None
         self._reconnect_task: asyncio.Task[None] | None = None
         self._connected = False
@@ -81,6 +83,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def async_stop(self) -> None:
         """Disconnect Socket.IO and cancel background tasks."""
         self._stopped = True
+        self.recipe_timers.async_stop()
         if self._reconnect_task and not self._reconnect_task.done():
             self._reconnect_task.cancel()
             try:
@@ -177,6 +180,9 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self.hass.async_create_background_task(
                 self.async_request_refresh(), name=f"{DOMAIN}_refresh"
             )
+            self.hass.async_create_background_task(
+                self._refresh_cooking_session(), name=f"{DOMAIN}_cooking"
+            )
 
         @sio.event(namespace=HA_NAMESPACE)  # type: ignore[untyped-decorator]
         async def disconnect(reason: str | None = None) -> None:
@@ -227,8 +233,6 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "cooking.session.started",
             "cooking.session.completed",
         ):
-            # task-1397 — re-fetch active session and sync HA timer entities.
-            # ID-only payload (§14.3); the full session is re-fetched here.
             await self._refresh_cooking_session()
 
     async def _async_merge(self, part: dict[str, Any]) -> None:
@@ -270,40 +274,25 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             _LOGGER.error("Failed to refresh pantry items: %s", err)
 
+    @callback
+    def async_show_cooking_session(self, session: dict[str, Any] | None) -> None:
+        """Show what is being cooked and let its timers run."""
+        self.recipe_timers.async_sync(session)
+        self.data = {**(self.data or {}), "active_cooking_session": session}
+        self.async_update_listeners()
+
     async def _refresh_cooking_session(self) -> None:
-        """Re-fetch the active cooking session and sync HA timer entities.
-
-        Called when the coordinator receives a cooking.session.* event.
-        Timer sync is a best-effort operation; failures are logged, not raised.
-        """
+        """Read what is being cooked, after an event or a new connection."""
         try:
-            # Import here to avoid circular imports between coordinator and
-            # cooking_services (cooking_services imports from api, not coordinator).
-            from .cooking_services import sync_ha_timers  # noqa: PLC0415
-
-            sessions = await self.client.async_get(
-                "/api/cooking-sessions?status=active&limit=1"
+            self.async_show_cooking_session(
+                await self.client.async_get_cooking_session()
             )
-            items: list[Any]
-            if isinstance(sessions, list):
-                items = sessions
-            elif isinstance(sessions, dict):
-                items = sessions.get("sessions", sessions.get("data", [])) or []
-            else:
-                items = []
-
-            if items:
-                session = items[0]
-                await sync_ha_timers(self.hass, session)
-                # Update coordinator data so Lovelace card can refresh.
-                await self._async_merge({"active_cooking_session": session})
-            else:
-                # Session ended — clear from coordinator data.
-                await self._async_merge({"active_cooking_session": None})
+        except PremiumRequiredError:
+            _LOGGER.debug("Cooking mode is not available for this account; skipping")
         except ConfigEntryAuthFailed as err:
             self.async_set_signed_out(err)
-        except Exception as err:
-            _LOGGER.error("Failed to refresh cooking session: %s", err)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.warning("Failed to refresh cooking session: %s", err)
 
     async def _refresh_energy(self) -> None:
         """Re-fetch today's kWh estimate (task-1399). Called after meal_plan.updated."""

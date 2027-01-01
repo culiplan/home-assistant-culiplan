@@ -30,30 +30,213 @@
     "abort": {
       "already_configured": "Culiplan is al geconfigureerd",
       "oauth_error": "OAuth-fout: {error}",
-      "missing_configuration": "Integratie niet geconfigureerd. Configureer deze via de UI."
+      "missing_configuration": "Integratie niet geconfigureerd. Configureer deze via de UI.",
+      "wrong_account": "Je bent ingelogd met een ander Culiplan-account dan het account dat je opnieuw instelt. Probeer het opnieuw met hetzelfde account, of verwijder dit account en voeg het nieuwe toe.",
+      "reconfigure_successful": "Culiplan is opnieuw ingesteld. Je bestaande entiteiten blijven behouden."
     }
   },
   "options": {
     "step": {
       "init": {
+        "title": "Culiplan-instellingen",
+        "description": "Stel voorraadmeldingen, AI en diagnose in.\n\nHuidige AI-modus: **{current_ai_mode}**.",
         "data": {
+          "expiry_days": "Vooruitkijken naar houdbaarheid (dagen)",
+          "expiry_hours": "Melding voor bijna verlopen voorraad (uren)",
+          "debug_ai": "Uitgebreid AI-logboek",
+          "auto_update": "Culiplan automatisch bijwerken",
           "advanced_ai": "AI-modus wijzigen",
+          "check_for_update": "Zoeken naar updates",
           "ha_user_id": "Gebruikt door",
           "share_account": "Delen met iedereen in huis"
         },
         "data_description": {
+          "expiry_days": "Hoeveel dagen vooruit de sensor voor bijna verlopen voorraad telt (1 tot 30 dagen, standaard 3).",
+          "expiry_hours": "Hoeveel uur van tevoren de melding voor bijna verlopen voorraad aangaat (1 tot 168 uur, standaard 48).",
+          "debug_ai": "Bewaart AI-vragen en -antwoorden 24 uur in je Home Assistant-configuratiemap. Staat standaard uit.",
+          "auto_update": "Staat dit aan (standaard), dan installeert Culiplan nieuwe versies zelf. Home Assistant wordt niet herstart: een bericht in Instellingen vraagt je dat te doen wanneer het jou uitkomt. De bestanden worden gedeeld, dus uitzetten voor één Culiplan-account zet het voor alle accounts uit.",
           "advanced_ai": "Cloud AI is de standaard. Zet dit aan om je eigen API-sleutel of een lokaal model te gebruiken.",
+          "check_for_update": "Kijkt op GitHub of er een nieuwere versie is, die je met één klik installeert. HACS of een terminal is niet nodig.",
           "ha_user_id": "De persoon die dit account ziet in het Culiplan-paneel. Wie je hier kiest, wordt losgemaakt van een eventueel ander account. Laat leeg voor niemand.",
           "share_account": "Iedereen die het Culiplan-paneel in deze Home Assistant opent, ziet dan dit account."
         }
       },
       "advanced_ai": {
         "title": "AI-modus",
-        "description": "Kies hoe de AI-functies van Culiplan werken.\n\n**Cloud** (standaard): Culiplan voert AI-verzoeken voor je uit. Gratis, niets in te stellen.\n**Eigen sleutel**: je API-sleutel blijft in Home Assistant en verzoeken gaan rechtstreeks naar de AI-aanbieder. Culiplan ziet de sleutel nooit.\n**Lokaal**: verzoeken gaan naar je eigen Ollama- of LM Studio-server."
+        "description": "Kies hoe de AI-functies van Culiplan werken.\n\n**Cloud** (standaard): Culiplan voert AI-verzoeken voor je uit. Gratis, niets in te stellen.\n**Eigen sleutel**: je API-sleutel blijft in Home Assistant en verzoeken gaan rechtstreeks naar de AI-aanbieder. Culiplan ziet de sleutel nooit.\n**Lokaal**: verzoeken gaan naar je eigen Ollama- of LM Studio-server.",
+        "data": {
+          "ai_mode": "AI-modus"
+        }
+      },
+      "advanced_ai_byok": {
+        "title": "Eigen sleutel gebruiken",
+        "description": "Vul de aanbieder en API-sleutel in die Culiplan moet gebruiken. De sleutel wordt alleen in Home Assistant bewaard. Culiplan ziet hem nooit.",
+        "data": {
+          "byok_provider": "AI-aanbieder",
+          "byok_api_key": "API-sleutel"
+        },
+        "data_description": {
+          "byok_api_key": "Wordt alleen in Home Assistant bewaard en nooit naar Culiplan gestuurd."
+        }
+      },
+      "advanced_ai_local": {
+        "title": "Lokale AI",
+        "description": "Verbind Culiplan met je eigen Ollama- of LM Studio-server.",
+        "data": {
+          "local_endpoint": "Adres van de lokale AI",
+          "local_model": "Naam van het model"
+        },
+        "data_description": {
+          "local_endpoint": "bijv. http://localhost:11434",
+          "local_model": "bijv. llama3.2"
+        }
+      },
+      "advanced_ai_local_remote_warning": {
+        "title": "AI op een ander apparaat",
+        "description": "Het adres **{endpoint}** is van een ander apparaat. Je AI-vragen (met mogelijk recepten, weekmenu's en voorraad) gaan via je netwerk naar dit adres.\n\nIs dat de bedoeling, bijvoorbeeld een server in huis? Vink het vakje aan en ga verder. Twijfel je? Ga terug en gebruik `localhost`.",
+        "data": {
+          "confirmed": "Ik begrijp het en wil doorgaan"
+        }
+      },
+      "update": {
+        "title": "Culiplan bijwerken",
+        "description": "Update beschikbaar: **{current}** → **{latest}**. Daarna vraagt Home Assistant je om te herstarten.\n\n{notes}",
+        "data": {
+          "confirm": "Nu bijwerken"
+        },
+        "data_description": {
+          "confirm": "Haalt de nieuwe versie op van GitHub, controleert die en installeert ze. Gaat er iets mis, dan blijft je huidige versie staan. De nieuwe versie wordt gebruikt zodra je Home Assistant herstart."
+        }
+      }
+    },
+    "error": {
+      "byok_provider_required": "Kies een AI-aanbieder om je eigen sleutel te gebruiken.",
+      "byok_key_required": "Vul een API-sleutel in.",
+      "byok_key_invalid": "De API-sleutel klopt niet of is geweigerd door de aanbieder. Controleer de sleutel en probeer het opnieuw. Details: {error_detail}",
+      "byok_validation_error": "Er ging iets mis bij het controleren van de sleutel. Probeer het opnieuw. Details: {error_detail}",
+      "local_endpoint_unreachable": "De lokale AI is niet bereikbaar. Controleer het adres en of de server draait.",
+      "local_endpoint_invalid": "Dit adres klopt niet. Gebruik de vorm http://host:poort (bijv. http://localhost:11434).",
+      "update_check_failed": "GitHub is niet bereikbaar om naar updates te zoeken. Controleer je internetverbinding en probeer het opnieuw.",
+      "update_failed": "Het bijwerken is mislukt. Je vorige versie staat er nog. Kijk in het logboek van Home Assistant voor details."
+    },
+    "abort": {
+      "no_action": "Er is niets gewijzigd.",
+      "up_to_date": "Je hebt al de nieuwste versie van Culiplan.",
+      "update_check_failed": "GitHub is niet bereikbaar om naar updates te zoeken. Controleer je internetverbinding en probeer het opnieuw.",
+      "update_started": "Culiplan is bijgewerkt. Herstart Home Assistant om de nieuwe versie te gebruiken: de knop staat in Instellingen."
+    }
+  },
+  "services": {
+    "suggest_meal": {
+      "name": "Maaltijd voorstellen",
+      "description": "Vraagt Culiplan AI om een maaltijd voor te stellen. Stuurt de gebeurtenis culiplan_suggest_meal_result en toont een melding.",
+      "fields": {
+        "constraints": {
+          "name": "Wensen",
+          "description": "Dieet of voorkeuren in eigen woorden, bijv. \"vegetarisch, binnen 30 minuten\"."
+        },
+        "meal_slot": {
+          "name": "Maaltijdmoment",
+          "description": "Voor welke maaltijd je een voorstel wilt (ontbijt, lunch, avondeten, tussendoortje)."
+        },
+        "max_time_minutes": {
+          "name": "Maximale bereidingstijd (minuten)",
+          "description": "Hoeveel minuten het koken in totaal mag duren."
+        }
+      }
+    },
+    "fill_shopping_list": {
+      "name": "Boodschappenlijst vullen",
+      "description": "Vraagt Culiplan AI om de boodschappenlijst te vullen voor de geplande maaltijden van de gekozen week. Stuurt de gebeurtenis culiplan_fill_shopping_list_result.",
+      "fields": {
+        "week_offset": {
+          "name": "Week",
+          "description": "Voor welke week (0 = deze week, 1 = volgende week, -1 = vorige week)."
+        }
+      }
+    },
+    "pantry_add": {
+      "name": "Toevoegen aan voorraad",
+      "description": "Voegt een product toe aan je Culiplan-voorraad, net als \"zet melk in de koelkast\" zeggen. Bestaande producten worden op naam herkend; er komt een nieuwe regel bij met hoeveelheid, eenheid, plaats en houdbaarheid.",
+      "fields": {
+        "name": {
+          "name": "Product",
+          "description": "Wat je toevoegt, bijv. \"melk\" of \"basmatirijst\"."
+        },
+        "quantity": {
+          "name": "Hoeveelheid",
+          "description": "Hoeveel je toevoegt. Standaard 1."
+        },
+        "unit": {
+          "name": "Eenheid",
+          "description": "De eenheid: piece, g, kg, ml, l of pack. Standaard piece (stuk)."
+        },
+        "location": {
+          "name": "Bewaarplaats",
+          "description": "Waar je het bewaart: pantry (voorraadkast), fridge (koelkast), freezer (vriezer), counter (aanrecht), spice_rack (kruidenrek) of other (anders). Standaard pantry."
+        },
+        "expiration_days": {
+          "name": "Houdbaar (dagen)",
+          "description": "Hoeveel dagen het vanaf vandaag goed blijft. Laat leeg als je het niet weet."
+        }
+      }
+    },
+    "start_cooking_mode": {
+      "name": "Kookmodus starten",
+      "description": "Start stap voor stap koken met het gekozen recept."
+    },
+    "advance_cooking_step": {
+      "name": "Naar de volgende stap",
+      "description": "Gaat één stap verder in het recept dat je nu kookt."
+    },
+    "set_recipe_timer": {
+      "name": "Kooktimer zetten",
+      "description": "Zet een timer met een naam bij het recept dat je nu kookt. Is de tijd om, dan krijg je een melding en de gebeurtenis culiplan_recipe_timer_finished."
+    },
+    "cancel_recipe_timer": {
+      "name": "Kooktimer annuleren",
+      "description": "Verwijdert een timer van het recept dat je nu kookt."
+    },
+    "pause_cooking_mode": {
+      "name": "Kookmodus pauzeren",
+      "description": "Pauzeert het recept dat je nu kookt."
+    },
+    "resume_cooking_mode": {
+      "name": "Kookmodus hervatten",
+      "description": "Gaat verder met het recept dat je het laatst pauzeerde."
+    },
+    "complete_cooking_mode": {
+      "name": "Kookmodus afronden",
+      "description": "Markeert het recept dat je nu kookt als klaar."
+    },
+    "generate_blueprint": {
+      "name": "Blueprint voor automatisering maken",
+      "description": "Maakt met Culiplan AI een blueprint voor een Home Assistant-automatisering op basis van je beschrijving.",
+      "fields": {
+        "prompt": {
+          "name": "Beschrijving",
+          "description": "Beschrijf in gewone woorden welke automatisering je wilt."
+        },
+        "available_entities": {
+          "name": "Beschikbare entiteiten",
+          "description": "Entiteit-ID's uit je Home Assistant die gebruikt mogen worden (maximaal 100)."
+        },
+        "install": {
+          "name": "Blueprint installeren",
+          "description": "Bewaart de blueprint in config/blueprints/automation/culiplan/ en laadt de blueprints opnieuw."
+        }
       }
     }
   },
   "issues": {
+    "reauth_required": {
+      "title": "Log opnieuw in bij Culiplan",
+      "description": "Je Culiplan-sessie is verlopen. [Log opnieuw in]({url})."
+    },
+    "pantry_barcode_not_found": {
+      "title": "Culiplan: streepjescode niet gevonden in je voorraad",
+      "description": "De streepjescode {barcode} is gescand, maar staat bij geen enkel product in je Culiplan-voorraad. Voeg in Culiplan een product met deze code toe en scan opnieuw, dan verdwijnt dit bericht."
+    },
     "feature_unavailable": {
       "title": "Een Culiplan-functie is niet beschikbaar",
       "description": "**{feature}** is niet beschikbaar voor je Culiplan-account. Denk je dat dit niet klopt? [Neem contact op met Culiplan-support]({support_url})."
@@ -170,14 +353,17 @@
     "no_paused_cooking_session": {
       "message": "Geen gepauzeerde kooksessie gevonden. Niets om te hervatten."
     },
-    "paused_session_fetch_failed": {
-      "message": "Ophalen van gepauzeerde sessie mislukt: {error}"
-    },
     "timer_not_found": {
       "message": "Geen timer met label of id {label_or_id} in de actieve sessie."
     },
     "no_account_for_person": {
       "message": "Er is in dit huis geen Culiplan-account aan jou gekoppeld. Een beheerder kan in de Culiplan-instellingen kiezen wie welk account gebruikt."
+    },
+    "recipe_without_steps": {
+      "message": "Dit recept heeft geen stappen en kan dus niet stap voor stap gekookt worden."
+    },
+    "recipe_timer_finished": {
+      "message": "De timer voor {label} is klaar."
     }
   }
 }

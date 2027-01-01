@@ -241,8 +241,8 @@ advance_cooking_step:
 set_recipe_timer:
   name: Set a recipe timer
   description: >
-    Adds a named timer to the active cooking session and starts the
-    corresponding HA timer entity (`timer.culiplan_session_*`).
+    Sets a named timer for the recipe you are cooking. When the time is up you
+    get a notification and the event culiplan_recipe_timer_finished.
     Fires a `culiplan_recipe_timer_started` HA event.
     Voice command equivalent: "start the [label] timer".
     Raises an error if no cooking session is active.

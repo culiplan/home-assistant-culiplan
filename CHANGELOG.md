@@ -9,6 +9,7 @@ Needs Home Assistant 2025.2 or newer. Older versions could not install the last 
 ### Changed
 
 - **Home Assistant no longer restarts by itself after an update.** The new version is installed, and a message under Settings asks you to restart when it suits you. Automatic updates are spread over a day, so not every home updates in the same hour.
+- **The Mealie import is no longer offered during setup** until it works again. It always ended in an error.
 
 ### Fixed
 
@@ -21,6 +22,11 @@ Needs Home Assistant 2025.2 or newer. Older versions could not install the last 
 - **Removing an account ends its sign-in at Culiplan**, and removing the last one takes Culiplan out of the sidebar.
 - **Only administrators can have a blueprint made**, because it adds a file to Home Assistant.
 - **The panel can only update Culiplan itself.**
+- **"Set a timer for 5 minutes" works again in Home Assistant's own voice assistant.** The timer sentences of Culiplan had a mistake that stopped it, in English and partly in Dutch. They are gone: Home Assistant sets timers itself, also with a name.
+- **Cooking step by step works**: starting, next step, pausing, resuming and finishing. Recipe timers now really go off, with a notification and an event for automations.
+- **Removing the last account also removes** the voice sentences and your own AI key. The file with that key can now only be read by Home Assistant itself.
+- **Dutch, German, French and Spanish are complete.** The settings, services and several messages were still in English.
+- **Assistants keep the Culiplan tools** after the integration is reloaded, for example when you save its settings.
 - **Ready for the coming Home Assistant versions:** the tools for assistants have the form that Home Assistant will require from 2027.10.
 
 ## [0.16.8] - 2026-12-30

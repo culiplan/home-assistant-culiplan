@@ -78,23 +78,6 @@ intents:
           - "prochaine étape"
           - "quelle est la prochaine étape"
           - "continuer à cuisiner"
-  CuliplanSetRecipeTimer:
-    data:
-      - sentences:
-          - "démarrer le minuteur {label} [pour] {duration_sec} secondes"
-          - "démarrer le minuteur {label}"
-          - "mettre un minuteur {label} [pour] {duration_sec} secondes"
-          - "mettre un minuteur pour {label}"
-        slots:
-          label: "{label}"
-          duration_sec: "{duration_sec}"
-  CuliplanCancelRecipeTimer:
-    data:
-      - sentences:
-          - "annuler le minuteur {label}"
-          - "arrêter le minuteur {label}"
-        slots:
-          label: "{label}"
 
 responses:
   intents:
@@ -106,5 +89,3 @@ responses:
     CuliplanWhatsInPantry: "{{ response }}"
     CuliplanWhatsExpiringSoon: "{{ response }}"
     CuliplanNextCookingStep: "Passage à l'étape suivante."
-    CuliplanSetRecipeTimer: "Minuteur {{ slots.label }} démarré."
-    CuliplanCancelRecipeTimer: "Minuteur {{ slots.label }} annulé."

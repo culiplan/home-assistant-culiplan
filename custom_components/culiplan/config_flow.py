@@ -182,6 +182,11 @@ def _is_loopback_host(endpoint: str) -> bool:
     return False
 
 
+# The import asks for server addresses that do not exist, so it always fails.
+# Not offered until that is repaired; the texts are then translated as well.
+MEALIE_IMPORT_ENABLED = False
+
+
 class OAuth2FlowHandler(  # type: ignore[call-arg]
     config_entry_oauth2_flow.AbstractOAuth2FlowHandler,
     domain=DOMAIN,
@@ -484,11 +489,10 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
         # from custom_components/integrations) OR is installed but no entry
         # has been set up. In both cases the import wizard has nothing to
         # connect to that the user has already authenticated, so skip.
-        if not self.hass.config_entries.async_entries("mealie"):
-            _LOGGER.debug(
-                "[culiplan][flow] No Mealie config entries detected — "
-                "skipping mealie_offer step",
-            )
+        if not MEALIE_IMPORT_ENABLED or not self.hass.config_entries.async_entries(
+            "mealie"
+        ):
+            _LOGGER.debug("[culiplan][flow] Skipping the Mealie import offer")
             return cast(
                 _FlowResult,
                 self.async_create_entry(title="Culiplan", data=self._entry_data),

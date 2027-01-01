@@ -15,6 +15,7 @@ from custom_components.culiplan import (
     _make_pantry_add_intent_handler,
     async_unload_entry,
 )
+from custom_components.culiplan.ai.types import PremiumRequiredError
 from custom_components.culiplan.const import DOMAIN
 from custom_components.culiplan.cooking_services import (
     async_register_cooking_services,
@@ -44,7 +45,7 @@ async def home(hass):
                 return_value={"success": True, "message": "ok"}
             ),
         )
-        hass.data[DOMAIN][name] = {"client": clients[name]}
+        hass.data[DOMAIN][name] = {"client": clients[name], "coordinator": MagicMock()}
     contexts = {n: Context(user_id=u.id) for n, u in people.items()}
     return MagicMock(clients=clients, contexts=contexts, automation=Context())
 
@@ -144,8 +145,14 @@ async def test_cooking_by_voice_passes_the_speaker_on(hass, home):
     text = _said(await handler.async_handle(_intent(hass, home.contexts["guest"])))
     assert "geen Culiplan-account aan jou gekoppeld" in text
 
+    home.clients["ann"].async_get_cooking_session = AsyncMock(return_value=None)
+    text = _said(await handler.async_handle(_intent(hass, home.contexts["ann"])))
+    assert text == "Je bent nu geen recept aan het koken in Culiplan."
+
     session = "custom_components.culiplan.cooking_services._get_active_session"
-    with patch(session, AsyncMock(return_value=None)) as active:
+    with patch(
+        session, AsyncMock(side_effect=PremiumRequiredError("x", "y"))
+    ) as active:
         await handler.async_handle(_intent(hass, home.contexts["john"]))
     assert home.clients["john"] in active.call_args.args
 

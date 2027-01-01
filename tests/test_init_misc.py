@@ -450,53 +450,6 @@ async def test_cooking_intent_handler_calls_service():
 
 
 @pytest.mark.asyncio
-async def test_cooking_intent_handler_with_slots():
-    """Slot values are mapped to service field names."""
-    entry = MagicMock()
-    entry.entry_id = "e1"
-    handler = _make_cooking_intent_handler("CuliplanSetRecipeTimer", entry)
-
-    hass = MagicMock()
-    hass.services = MagicMock()
-    hass.services.async_call = AsyncMock()
-
-    intent_obj = MagicMock()
-    intent_obj.hass = hass
-    intent_obj.slots = {
-        "label": {"value": "pasta"},
-        "duration_sec": {"value": "600"},
-    }
-    intent_obj.create_response = MagicMock(return_value=MagicMock())
-    await handler.async_handle(intent_obj)
-    hass.services.async_call.assert_awaited_once()
-    service_data = hass.services.async_call.call_args[0][2]
-    assert service_data == {"label": "pasta", "duration_sec": 600}
-
-
-@pytest.mark.asyncio
-async def test_cooking_intent_handler_invalid_duration():
-    """A non-integer duration_sec is silently dropped from the service data."""
-    entry = MagicMock()
-    entry.entry_id = "e1"
-    handler = _make_cooking_intent_handler("CuliplanSetRecipeTimer", entry)
-
-    hass = MagicMock()
-    hass.services = MagicMock()
-    hass.services.async_call = AsyncMock()
-
-    intent_obj = MagicMock()
-    intent_obj.hass = hass
-    intent_obj.slots = {
-        "label": {"value": "pasta"},
-        "duration_sec": {"value": "garbage"},
-    }
-    intent_obj.create_response = MagicMock(return_value=MagicMock())
-    await handler.async_handle(intent_obj)
-    service_data = hass.services.async_call.call_args[0][2]
-    assert "duration_sec" not in service_data
-
-
-@pytest.mark.asyncio
 async def test_cooking_intent_handler_service_failure_is_handled():
     """Service-call failure must NOT raise out of the intent handler."""
     entry = MagicMock()
@@ -792,33 +745,6 @@ async def test_intent_handler_unknown_intent_returns_apology():
 
     # Must not raise
     await handler.async_handle(intent_obj)
-
-
-@pytest.mark.asyncio
-async def test_cooking_intent_handler_returns_expected_speech_per_service():
-    """Each cooking intent's service maps to its own spoken response."""
-    entry = MagicMock()
-    entry.entry_id = "e1"
-    hass = MagicMock()
-    hass.services = MagicMock()
-    hass.services.async_call = AsyncMock()
-
-    for intent_name in (
-        "CuliplanNextCookingStep",
-        "CuliplanSetRecipeTimer",
-        "CuliplanCancelRecipeTimer",
-    ):
-        handler = _make_cooking_intent_handler(intent_name, entry)
-        intent_obj = MagicMock()
-        intent_obj.hass = hass
-        intent_obj.slots = (
-            {"label": {"value": "pasta"}}
-            if intent_name != "CuliplanNextCookingStep"
-            else {}
-        )
-        intent_obj.create_response = MagicMock(return_value=MagicMock())
-        # Must not raise — each intent has a friendly spoken response.
-        await handler.async_handle(intent_obj)
 
 
 @pytest.mark.asyncio

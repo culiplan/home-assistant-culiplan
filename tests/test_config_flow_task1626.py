@@ -103,6 +103,7 @@ def _make_flow(hass) -> "OAuth2FlowHandler":  # type: ignore[name-defined]
 # ─── AC#1 + AC#2: First run skips AI step, defaults to Cloud AI ───────────────
 
 
+@patch("custom_components.culiplan.config_flow.MEALIE_IMPORT_ENABLED", True)
 @pytest.mark.asyncio
 async def test_oauth_create_entry_skips_ai_step(hass):
     """OAuth completion should skip the AI step and go directly to mealie_offer.

@@ -78,23 +78,6 @@ intents:
           - "próximo paso"
           - "¿cuál es el siguiente paso?"
           - "continuar cocinando"
-  CuliplanSetRecipeTimer:
-    data:
-      - sentences:
-          - "iniciar el temporizador {label} [de] {duration_sec} segundos"
-          - "iniciar el temporizador {label}"
-          - "poner un temporizador {label} [de] {duration_sec} segundos"
-          - "poner un temporizador para {label}"
-        slots:
-          label: "{label}"
-          duration_sec: "{duration_sec}"
-  CuliplanCancelRecipeTimer:
-    data:
-      - sentences:
-          - "cancelar el temporizador {label}"
-          - "detener el temporizador {label}"
-        slots:
-          label: "{label}"
 
 responses:
   intents:
@@ -106,5 +89,3 @@ responses:
     CuliplanWhatsInPantry: "{{ response }}"
     CuliplanWhatsExpiringSoon: "{{ response }}"
     CuliplanNextCookingStep: "Avanzando al siguiente paso de cocina."
-    CuliplanSetRecipeTimer: "Temporizador {{ slots.label }} iniciado."
-    CuliplanCancelRecipeTimer: "Temporizador {{ slots.label }} cancelado."

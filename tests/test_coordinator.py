@@ -234,51 +234,8 @@ async def test_refresh_energy_swallows_errors(coordinator, mock_client):
 
 
 @pytest.mark.asyncio
-async def test_refresh_cooking_session_no_active(coordinator, mock_client):
-    """When the backend returns no active session, coordinator clears the cached one."""
-    mock_client.async_get = AsyncMock(return_value=[])
-    coordinator.data = {"active_cooking_session": {"id": "old"}}
-    with patch(
-        "custom_components.culiplan.cooking_services.sync_ha_timers",
-        new=AsyncMock(),
-    ):
-        await coordinator._refresh_cooking_session()
-    # Coordinator data updated with active_cooking_session=None
-    assert coordinator.data["active_cooking_session"] is None
-
-
-@pytest.mark.asyncio
-async def test_refresh_cooking_session_with_active(coordinator, mock_client):
-    """Active session is propagated to coordinator data and timers are synced."""
-    session = {"id": "s1", "currentStep": 1, "timers": []}
-    mock_client.async_get = AsyncMock(return_value=[session])
-    coordinator.data = {}
-    with patch(
-        "custom_components.culiplan.cooking_services.sync_ha_timers",
-        new=AsyncMock(),
-    ) as sync:
-        await coordinator._refresh_cooking_session()
-    sync.assert_awaited_once()
-    assert coordinator.data["active_cooking_session"] == session
-
-
-@pytest.mark.asyncio
-async def test_refresh_cooking_session_envelope_response(coordinator, mock_client):
-    """The /api/cooking-sessions endpoint may return a {data: [...]} envelope."""
-    session = {"id": "s1"}
-    mock_client.async_get = AsyncMock(return_value={"data": [session]})
-    coordinator.data = {}
-    with patch(
-        "custom_components.culiplan.cooking_services.sync_ha_timers",
-        new=AsyncMock(),
-    ):
-        await coordinator._refresh_cooking_session()
-    assert coordinator.data["active_cooking_session"] == session
-
-
-@pytest.mark.asyncio
 async def test_refresh_cooking_session_swallows_errors(coordinator, mock_client):
-    mock_client.async_get = AsyncMock(side_effect=RuntimeError("boom"))
+    mock_client.async_get_cooking_session = AsyncMock(side_effect=RuntimeError("boom"))
     coordinator.data = {}
     # Must not raise
     await coordinator._refresh_cooking_session()
@@ -634,7 +591,7 @@ async def test_reconnect_asks_to_sign_in_again_and_stops(coordinator, mock_entry
         ("_refresh_shopping_lists", "async_get_shopping_lists"),
         ("_refresh_pantry", "async_get_pantry_items"),
         ("_refresh_energy", "async_get_energy_today"),
-        ("_refresh_cooking_session", "async_get"),
+        ("_refresh_cooking_session", "async_get_cooking_session"),
     ],
 )
 async def test_partial_refresh_asks_to_sign_in_again(

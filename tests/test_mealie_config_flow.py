@@ -83,6 +83,13 @@ def _make_start_response(job_id: str = "job-import-456") -> dict:
     }
 
 
+@pytest.fixture(autouse=True)
+def _import_enabled(monkeypatch):
+    monkeypatch.setattr(
+        "custom_components.culiplan.config_flow.MEALIE_IMPORT_ENABLED", True
+    )
+
+
 # ─── Helper to create a flow with mocked oauth ────────────────────────────────
 
 
@@ -120,6 +127,15 @@ async def test_mealie_offer_shown_when_mealie_configured(hass):
 
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "mealie_offer"
+
+
+@pytest.mark.asyncio
+async def test_mealie_is_not_offered_while_the_import_fails(hass, monkeypatch):
+    monkeypatch.undo()
+    flow = _make_flow(hass)
+    flow._entry_data = {**flow._oauth_data, CONF_AI_MODE: AI_MODE_CLOUD}
+    result = await flow.async_step_mealie_offer()
+    assert result["type"] == FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.asyncio

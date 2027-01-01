@@ -183,3 +183,23 @@ async def test_reauth_step_shows_form(hass):
     result = await flow.async_step_reauth_confirm()
     assert result["type"] == FlowResultType.FORM
     assert result["step_id"] == "reauth_confirm"
+
+
+def test_every_text_is_translated():
+    """Only the Mealie import, which is not offered now, may still be English."""
+    import json
+    from pathlib import Path
+
+    def flat(node, path=""):
+        if isinstance(node, str):
+            return {path}
+        return set().union(*(flat(v, f"{path}.{k}") for k, v in node.items()))
+
+    root = Path(__file__).parent.parent / "custom_components" / "culiplan"
+    english = flat(json.loads((root / "strings.json").read_text()))
+    for lang in ("en", "nl", "de", "fr", "es"):
+        texts = flat(json.loads((root / "translations" / f"{lang}.json").read_text()))
+        assert not {
+            t for t in english - texts if "mealie" not in t and "rollback" not in t
+        }, lang
+        assert not texts - english, lang

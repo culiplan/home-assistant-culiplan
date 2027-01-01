@@ -6,7 +6,8 @@ They are NEVER transmitted to Culiplan infrastructure.
 
 Storage contract:
     - Keys stored in HA's .storage/culiplan_byok_keys file
-    - HA's Store class handles persistence and encryption on supported installs
+    - Not encrypted: HA has no protected storage. The file can only be read by
+      HA itself (private=True), and goes away with the last account
     - Keys are identified by provider name (e.g. "openai", "anthropic", "google")
     - Stored value: the raw API key string
     - No Culiplan server ever sees or validates key content
@@ -48,7 +49,9 @@ class BYOKKeyStore:
     """
 
     def __init__(self, hass: HomeAssistant) -> None:
-        self._store: Store[dict[str, Any]] = Store(hass, _STORAGE_VERSION, _STORAGE_KEY)
+        self._store: Store[dict[str, Any]] = Store(
+            hass, _STORAGE_VERSION, _STORAGE_KEY, private=True
+        )
         self._data: dict[str, str] = {}
 
     async def async_load(self) -> None:

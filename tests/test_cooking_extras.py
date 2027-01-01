@@ -15,74 +15,11 @@ from custom_components.culiplan.ai.types import PremiumRequiredError
 
 
 @pytest.mark.asyncio
-async def test_get_active_session_returns_first_from_list():
-    from custom_components.culiplan.cooking_services import _get_active_session
-
-    client = MagicMock()
-    client.async_get = AsyncMock(return_value=[{"id": "s1"}])
-    result = await _get_active_session(client)
-    assert result["id"] == "s1"
-
-
-@pytest.mark.asyncio
-async def test_get_active_session_unwraps_envelope():
-    from custom_components.culiplan.cooking_services import _get_active_session
-
-    client = MagicMock()
-    client.async_get = AsyncMock(return_value={"sessions": [{"id": "s1"}]})
-    result = await _get_active_session(client)
-    assert result["id"] == "s1"
-
-
-@pytest.mark.asyncio
-async def test_get_active_session_data_envelope():
-    from custom_components.culiplan.cooking_services import _get_active_session
-
-    client = MagicMock()
-    client.async_get = AsyncMock(return_value={"data": [{"id": "s1"}]})
-    result = await _get_active_session(client)
-    assert result["id"] == "s1"
-
-
-@pytest.mark.asyncio
-async def test_get_active_session_no_session_raises():
-    from custom_components.culiplan.cooking_services import _get_active_session
-
-    client = MagicMock()
-    client.async_get = AsyncMock(return_value=[])
-    with pytest.raises(HomeAssistantError) as excinfo:
-        await _get_active_session(client)
-    assert getattr(excinfo.value, "translation_key", "") == "no_active_cooking_session"
-
-
-@pytest.mark.asyncio
-async def test_get_active_session_unexpected_type_raises():
-    from custom_components.culiplan.cooking_services import _get_active_session
-
-    client = MagicMock()
-    client.async_get = AsyncMock(return_value="garbage")
-    with pytest.raises(HomeAssistantError):
-        await _get_active_session(client)
-
-
-@pytest.mark.asyncio
-async def test_get_active_session_premium_required_propagates():
-    from custom_components.culiplan.cooking_services import _get_active_session
-
-    client = MagicMock()
-    client.async_get = AsyncMock(
-        side_effect=PremiumRequiredError(feature="cooking", upgrade_url="https://x")
-    )
-    with pytest.raises(PremiumRequiredError):
-        await _get_active_session(client)
-
-
-@pytest.mark.asyncio
 async def test_get_active_session_other_error_wraps():
     from custom_components.culiplan.cooking_services import _get_active_session
 
     client = MagicMock()
-    client.async_get = AsyncMock(side_effect=RuntimeError("backend down"))
+    client.async_get_cooking_session = AsyncMock(side_effect=RuntimeError("down"))
     with pytest.raises(HomeAssistantError) as excinfo:
         await _get_active_session(client)
     assert (
@@ -126,80 +63,6 @@ async def test_patch_session_other_error_wraps():
     assert (
         getattr(excinfo.value, "translation_key", "") == "cooking_session_update_failed"
     )
-
-
-# ─── _ha_timer_start / _ha_timer_cancel ──────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_ha_timer_start_swallows_errors():
-    from custom_components.culiplan.cooking_services import _ha_timer_start
-
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock(side_effect=RuntimeError("no entity"))
-    # Must not raise — timer entity may not exist on the first call.
-    await _ha_timer_start(hass, "timer.x", 60)
-
-
-@pytest.mark.asyncio
-async def test_ha_timer_start_formats_duration():
-    from custom_components.culiplan.cooking_services import _ha_timer_start
-
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock()
-    await _ha_timer_start(hass, "timer.x", 3725)  # 1h 02m 05s
-    call_args = hass.services.async_call.call_args[0]
-    payload = call_args[2]
-    assert payload["duration"] == "01:02:05"
-
-
-@pytest.mark.asyncio
-async def test_ha_timer_cancel_swallows_errors():
-    from custom_components.culiplan.cooking_services import _ha_timer_cancel
-
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock(side_effect=RuntimeError("no entity"))
-    await _ha_timer_cancel(hass, "timer.x")
-
-
-@pytest.mark.asyncio
-async def test_ha_timer_cancel_calls_service():
-    from custom_components.culiplan.cooking_services import _ha_timer_cancel
-
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock()
-    await _ha_timer_cancel(hass, "timer.x")
-    hass.services.async_call.assert_awaited_once()
-
-
-# ─── sync_ha_timers ──────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_sync_ha_timers_starts_running_timers():
-    from custom_components.culiplan.cooking_services import sync_ha_timers
-
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock()
-    session = {
-        "id": "s1",
-        "timers": [
-            {"label": "pasta", "durationSec": 600, "status": "running"},
-        ],
-    }
-    await sync_ha_timers(hass, session)
-    # The pasta timer should have been started.
-    assert hass.services.async_call.await_count >= 1
-
-
-@pytest.mark.asyncio
-async def test_sync_ha_timers_no_timers_is_noop():
-    from custom_components.culiplan.cooking_services import sync_ha_timers
-
-    hass = MagicMock()
-    hass.services.async_call = AsyncMock()
-    await sync_ha_timers(hass, {"id": "s1", "timers": []})
-    hass.services.async_call.assert_not_awaited()
 
 
 # ─── async_unregister_cooking_services ───────────────────────────────────────

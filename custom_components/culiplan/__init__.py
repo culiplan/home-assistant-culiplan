@@ -25,6 +25,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.typing import ConfigType
 
+from .ai.key_store import BYOKKeyStore
 from .api import CuliplanApiClient
 from .const import (
     DOMAIN,
@@ -139,16 +140,14 @@ _INTENT_LANGS: tuple[str, ...] = ("en", "nl", "de", "fr", "es")
 # component to ship them in its own directory. So on every setup we install
 # our per-language YAML there under this name (byte-compare first, so an
 # unchanged file is never rewritten) and ask the conversation integration to
-# reload if anything changed. The files are deliberately left in place on
-# unload / removal: the user may have edited them.
+# reload if anything changed. Removing the last account takes them away again:
+# without the integration nobody answers these sentences.
 _CUSTOM_SENTENCES_FILENAME = "culiplan.yaml"
 
 # Cooking-mode intents that map directly to HA services (task-1397).
 # These call the local service rather than the remote voice-tool endpoint.
 _COOKING_INTENT_TO_SERVICE: dict[str, str] = {
     "CuliplanNextCookingStep": "advance_cooking_step",
-    "CuliplanSetRecipeTimer": "set_recipe_timer",
-    "CuliplanCancelRecipeTimer": "cancel_recipe_timer",
 }
 
 # "Add {item} to the fridge" — writes to the pantry through the same helper
@@ -166,6 +165,15 @@ _NO_ACCOUNT_SPEECH: dict[str, str] = {
     "de": "In diesem Zuhause ist dir kein Culiplan-Konto zugeordnet. Ein Administrator kann in den Culiplan-Einstellungen wählen, wer welches Konto nutzt.",
     "fr": "Aucun compte Culiplan ne vous est attribué dans cette maison. Un administrateur peut choisir qui utilise quel compte dans les paramètres de Culiplan.",
     "es": "No tienes ninguna cuenta de Culiplan asignada en esta casa. Un administrador puede elegir quién usa cada cuenta en los ajustes de Culiplan.",
+}
+
+# After "next step": done, and nothing is being cooked.
+_NEXT_STEP_SPEECH: dict[str, tuple[str, str]] = {
+    "en": ("Next step.", "You are not cooking a recipe in Culiplan right now."),
+    "nl": ("Volgende stap.", "Je bent nu geen recept aan het koken in Culiplan."),
+    "de": ("Nächster Schritt.", "Du kochst gerade kein Rezept in Culiplan."),
+    "fr": ("Étape suivante.", "Aucune recette n'est en cours dans Culiplan."),
+    "es": ("Siguiente paso.", "Ahora no estás cocinando ninguna receta en Culiplan."),
 }
 
 _PANTRY_ADD_SPEECH: dict[str, tuple[str, dict[str, str]]] = {
@@ -588,6 +596,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     others = hass.config_entries.async_entries(DOMAIN)
     if not any(other.entry_id != entry.entry_id for other in others):
         async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
+        await BYOKKeyStore(hass).async_clear()
+        await _async_remove_custom_sentences(hass)
 
     token = entry.data.get("token") or {}
     for kind in ("access_token", "refresh_token"):
@@ -780,6 +790,30 @@ async def _async_sync_custom_sentences(hass: HomeAssistant) -> None:
 # ─── Assist intent registration ──────────────────────────────────────────────
 
 
+def _remove_custom_sentences_sync(src_dir: Path, config_dir: Path) -> bool:
+    """Delete the sentence files we installed, unless somebody changed them."""
+    removed = False
+    for lang in _INTENT_LANGS:
+        dest = config_dir / "custom_sentences" / lang / _CUSTOM_SENTENCES_FILENAME
+        src = src_dir / f"{lang}.yaml"
+        if dest.is_file() and src.is_file() and dest.read_bytes() == src.read_bytes():
+            dest.unlink()
+            removed = True
+    return removed
+
+
+async def _async_remove_custom_sentences(hass: HomeAssistant) -> None:
+    """Take the Assist sentences away with the last account."""
+    try:
+        removed = await hass.async_add_executor_job(
+            _remove_custom_sentences_sync, _INTENTS_DIR, Path(hass.config.config_dir)
+        )
+        if removed and hass.services.has_service("conversation", "reload"):
+            await hass.services.async_call("conversation", "reload", {}, blocking=False)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.warning("Could not remove the Culiplan Assist sentences: %s", err)
+
+
 async def _register_intents(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Register Culiplan Assist intents for the HA language.
 
@@ -917,45 +951,22 @@ def _make_cooking_intent_handler(
         async def async_handle(
             self, intent_obj: intent.Intent
         ) -> intent.IntentResponse:
-            slots: dict[str, Any] = {
-                k: v.get("value") for k, v in intent_obj.slots.items()
-            }
-            # Map intent slot names to service field names
-            service_data: dict[str, Any] = {}
-            if "label" in slots and slots["label"]:
-                service_data["label"] = slots["label"]
-            if "label_or_id" in slots and slots["label_or_id"]:
-                service_data["label_or_id"] = slots["label_or_id"]
-            if "duration_sec" in slots and slots["duration_sec"]:
-                try:
-                    service_data["duration_sec"] = int(slots["duration_sec"])
-                except (TypeError, ValueError):
-                    pass
-
+            lang = _intent_language(intent_obj)
+            done, not_cooking = _NEXT_STEP_SPEECH.get(lang, _NEXT_STEP_SPEECH["en"])
             try:
                 await intent_obj.hass.services.async_call(
                     DOMAIN,
                     service_name,
-                    service_data,
+                    {},
                     blocking=True,
                     context=intent_obj.context,
                 )
-                # Map service to a friendly spoken response.
-                if service_name == "advance_cooking_step":
-                    text = "Moving to the next cooking step."
-                elif service_name == "set_recipe_timer":
-                    label = service_data.get("label", "")
-                    text = f"Starting the {label} timer."
-                elif service_name == "cancel_recipe_timer":
-                    label = service_data.get(
-                        "label_or_id", service_data.get("label", "")
-                    )
-                    text = f"Cancelled the {label} timer."
-                else:
-                    text = "Done."
+                text = done
             except NoAccountForPersonError:
                 return _no_account_speech(intent_obj)
             except Exception as err:
+                if getattr(err, "translation_key", "") == "no_active_cooking_session":
+                    return _speech(intent_obj, not_cooking)
                 _LOGGER.error(
                     "Cooking intent '%s' (service %s) failed: %s",
                     intent_name,

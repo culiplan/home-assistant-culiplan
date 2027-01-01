@@ -40,7 +40,7 @@ Example sentences (English; the other languages have equivalents):
 | What's in my pantry | "what's in my pantry", "what can I cook with what I have" |
 | Expiring soon | "what's expiring soon", "what should I use up" |
 | Add to pantry | "add milk to the fridge", "put bread in the freezer", "add rice to my pantry", "I bought apples" (location optional, defaults to pantry) |
-| Cooking mode | "next step", "start the pasta timer for 600 seconds", "cancel the pasta timer" |
+| Cooking mode | "next step". For timers use the ones of Home Assistant itself: "set a 10 minute pasta timer" |
 
 ### Services
 
@@ -51,7 +51,7 @@ Example sentences (English; the other languages have equivalents):
 | `culiplan.pantry_expiring_items` | Fire `culiplan_pantry_expiring_result` with the items expiring within a window. Free. |
 | `culiplan.scale_tonight_servings` | Scale tonight's servings to the number of people present. |
 | `culiplan.suggest_meal` / `culiplan.fill_shopping_list` / `culiplan.generate_blueprint` | AI services: Cloud, BYOK or Local AI. |
-| `culiplan.start_cooking_mode`, `advance_cooking_step`, `set_recipe_timer`, `cancel_recipe_timer`, `pause_cooking_mode`, `resume_cooking_mode`, `complete_cooking_mode` | Guided cooking-session controls. |
+| `culiplan.start_cooking_mode`, `advance_cooking_step`, `set_recipe_timer`, `cancel_recipe_timer`, `pause_cooking_mode`, `resume_cooking_mode`, `complete_cooking_mode` | Cook a recipe step by step. When a recipe timer is done you get a notification and the event `culiplan_recipe_timer_finished` (with `label`), for example to let a speaker announce it. |
 
 ### Lovelace Card Pack
 
@@ -100,8 +100,6 @@ After that the integration updates itself from GitHub Releases, no terminal or H
 1. Go to **Settings → Devices & Services → Add Integration** and pick **Culiplan**.
 2. A browser window opens. Log in with your Culiplan account (or create one, it's free) and approve access.
 3. That's it. You land back in Home Assistant and the entities appear within a few seconds. Cloud AI is on by default; you can change it later (see [AI Modes](#ai-modes)).
-
-If you also use the Mealie integration in Home Assistant, you get one extra, optional step to import your Mealie recipes.
 
 **Browser doesn't return to Home Assistant after you approve?** Set an external URL (**Settings → System → Network**) or enable [My Home Assistant](https://my.home-assistant.io/), then add the integration again.
 
@@ -181,7 +179,7 @@ Full feature surface as of 2026-06-05:
 - **Sensors** — meals planned this week, shopping items count, expiring pantry items, planned kWh today (opt-in).
 - **Binary sensors** — pantry has expiring items, dinner party active (opt-in).
 - **Lovelace card pack** — Kitchen Dashboard, Pantry Tracker, Cooking Mode + a drop-in welcome card.
-- **Cooking Mode** — active-session reader with step list + timer mirroring; `culiplan.advance_cooking_step`, `pause_cooking_session`, `set_servings`, etc.
+- **Cooking Mode** — active-session reader with step list; `culiplan.advance_cooking_step`, `pause_cooking_session`, `set_servings`, etc.
 - **Sidebar panel** — vanilla web component, embed-mode (hides duplicate Culiplan chrome inside the iframe), HA theme tokens bridged via postMessage (dark mode follows).
 - **AI services** — `culiplan.suggest_meal`, `culiplan.fill_shopping_list`, `culiplan.generate_blueprint` with three modes:
   - Cloud (included in your Culiplan account)
@@ -189,7 +187,6 @@ Full feature surface as of 2026-06-05:
   - Local (Ollama / LM Studio on your LAN)
 - **Pantry services** — `culiplan.pantry_add` ("add milk to the fridge" from an automation), `culiplan.pantry_decrement` (barcode scan), `culiplan.pantry_expiring_items`.
 - **`llm.API` registration** — seven Culiplan tools (`get_meal_plan`, `suggest_meal`, `add_to_shopping_list`, `find_recipes_by_ingredients`, `get_recipe`, `get_pantry_items`, `add_to_pantry`) are available to **any** HA-configured Conversation Agent (OpenAI / Anthropic / Google / Ollama / Voice Preview) — no BYOK needed if you already have an HA LLM agent.
-- **Mealie import wizard**: one-click migration during setup, offered only when the Mealie integration is set up in Home Assistant (24-hour rollback).
 - **Smart pantry recommendations**, surfaced via Repairs when called.
 - **Assist voice intents** — `what's for dinner tonight`, `what's in my pantry`, `add to shopping list`, `add {item} to the fridge / freezer / pantry` (location optional, defaults to pantry), cooking-mode controls (en / nl / de / fr / es).
 - **Graceful access errors**: a 403 from the API surfaces as a Repairs issue saying the feature isn't available for your account (with a link to support) instead of a stack trace.

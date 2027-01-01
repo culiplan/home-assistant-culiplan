@@ -10,11 +10,7 @@ Seven services that wrap the /api/cooking-sessions backend:
     culiplan.resume_cooking_mode    — PATCH /api/cooking-sessions/:id  (status=active)
     culiplan.complete_cooking_mode  — PATCH /api/cooking-sessions/:id  (status=completed)
 
-Timer mirroring contract (§6.2):
-    - On session start or step advance the coordinator re-fetches and calls
-      _sync_ha_timers() to create/cancel HA timer entities.
-    - Backend owns start/cancel source of truth; HA owns the countdown UI.
-    - Timer entity IDs: timer.culiplan_session_<short_id>_<label_slug>
+Timers: Culiplan keeps them, recipe_timers.py rings when one is done.
 
 Architecture:
     - 403 premium_required → async_create_premium_repair (same Repairs UI as task-1395).
@@ -25,16 +21,19 @@ Architecture:
 from __future__ import annotations
 
 import logging
-import re
 from typing import Any, cast
+from urllib.parse import quote
+from uuid import uuid4
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 
 from .api import CuliplanApiClient
 from .ai.types import PremiumRequiredError
 from .const import DOMAIN
+from .coordinator import CuliplanCoordinator
 from .helpers import async_find_entry_id
 from .repairs import async_create_premium_repair, async_resolve_premium_repair
 
@@ -104,7 +103,7 @@ async def _get_active_session(
     Raises HomeAssistantError if none exists.
     """
     try:
-        sessions = await client.async_get("/api/cooking-sessions?status=active&limit=1")
+        session = await client.async_get_cooking_session()
     except PremiumRequiredError:
         raise
     except Exception as exc:
@@ -114,21 +113,12 @@ async def _get_active_session(
             translation_placeholders={"error": str(exc)},
         ) from exc
 
-    # The backend returns either a list or {sessions: [...]}
-    items: list[Any]
-    if isinstance(sessions, list):
-        items = sessions
-    elif isinstance(sessions, dict):
-        items = sessions.get("sessions", sessions.get("data", [])) or []
-    else:
-        items = []
-
-    if not items:
+    if session is None:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key="no_active_cooking_session",
         )
-    return cast(dict[str, Any], items[0])
+    return session
 
 
 async def _patch_session(
@@ -157,114 +147,46 @@ async def _patch_session(
         ) from exc
 
 
-# ─── HA timer entity helpers ──────────────────────────────────────────────────
-
-
-def _timer_entity_id(session_id: str, label: str) -> str:
-    """Build deterministic HA timer entity ID from session ID and label.
-
-    Both the session ID prefix and the label are normalised the same way
-    (alnum + underscore, no leading/trailing underscores) so we never
-    emit ``session__label`` with a double separator when the truncated
-    ID ends on an underscore.
-    """
-    short_id_slug = re.sub(r"[^a-z0-9]+", "_", session_id[:8].lower()).strip("_")
-    label_slug = re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
-    return f"timer.culiplan_session_{short_id_slug}_{label_slug}"
-
-
-async def _ha_timer_start(
-    hass: HomeAssistant,
-    entity_id: str,
-    duration_sec: int,
-) -> None:
-    """Create / start a HA timer entity for the given duration."""
-    hours, remainder = divmod(duration_sec, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    duration_str = f"{hours:02d}:{minutes:02d}:{seconds:02d}"
-    try:
-        await hass.services.async_call(
-            "timer",
-            "start",
-            {
-                "entity_id": entity_id,
-                "duration": duration_str,
-            },
-            blocking=False,
-        )
-        _LOGGER.debug("[culiplan] HA timer started: %s (%s)", entity_id, duration_str)
-    except Exception as exc:
-        # Non-fatal: HA timer entity may not exist yet (first call).
-        # Log and continue — the Lovelace card can still show backend timer data.
-        _LOGGER.warning("[culiplan] Could not start HA timer %s: %s", entity_id, exc)
-
-
-async def _ha_timer_cancel(hass: HomeAssistant, entity_id: str) -> None:
-    """Cancel a HA timer entity."""
-    try:
-        await hass.services.async_call(
-            "timer",
-            "cancel",
-            {"entity_id": entity_id},
-            blocking=False,
-        )
-        _LOGGER.debug("[culiplan] HA timer cancelled: %s", entity_id)
-    except Exception as exc:
-        _LOGGER.warning("[culiplan] Could not cancel HA timer %s: %s", entity_id, exc)
-
-
-async def sync_ha_timers(
-    hass: HomeAssistant,
-    session: dict[str, Any],
-) -> None:
-    """
-    Mirror session.timers[] to HA timer entities.
-
-    Called after any session mutation that may have changed the timer list.
-    Idempotent — starts timers that are not yet running; does not restart
-    already-running ones (remainingSec approximation avoids false restarts).
-    """
-    session_id: str = session.get("id", "")
-    timers: list[dict[str, Any]] = session.get("timers", [])
-
-    for timer in timers:
-        label = timer.get("label", "timer")
-        duration_sec = int(timer.get("durationSec", 0))
-        remaining_sec = int(timer.get("remainingSec", duration_sec))
-        entity_id = _timer_entity_id(session_id, label)
-
-        if remaining_sec > 0 and duration_sec > 0:
-            # Start with the remaining duration so cross-surface handoff is smooth.
-            await _ha_timer_start(hass, entity_id, remaining_sec)
-
-
 # ─── Service registration ─────────────────────────────────────────────────────
 
 
 def async_register_cooking_services(hass: HomeAssistant) -> None:
     """Register all cooking-mode HA services."""
 
-    async def _async_client_for(call: ServiceCall) -> CuliplanApiClient:
+    async def _async_account_for(
+        call: ServiceCall,
+    ) -> tuple[CuliplanApiClient, CuliplanCoordinator]:
         entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="not_configured",
             )
-        return cast(CuliplanApiClient, hass.data[DOMAIN][entry_id]["client"])
+        account = hass.data[DOMAIN][entry_id]
+        return account["client"], account["coordinator"]
 
     # ── 1. start_cooking_mode ─────────────────────────────────────────────────
 
     async def handle_start_cooking_mode(call: ServiceCall) -> None:
-        client = await _async_client_for(call)
+        client, coordinator = await _async_account_for(call)
         recipe_id: str = call.data["recipe_id"]
         servings: int | None = call.data.get("servings")
 
-        payload: dict[str, Any] = {"recipeId": recipe_id}
-        if servings is not None:
-            payload["servings"] = servings
-
         try:
+            # Culiplan wants the number of steps and servings up front.
+            recipe = await client.async_get(f"/api/recipes/{quote(recipe_id, safe='')}")
+            total_steps = len(recipe.get("instructions") or [])
+            if not total_steps:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="recipe_without_steps",
+                )
+            payload: dict[str, Any] = {
+                "recipeId": recipe_id,
+                "servings": servings or int(recipe.get("servings") or 0) or 2,
+                "totalSteps": total_steps,
+                "surface": "HOME_ASSISTANT",
+            }
             session = await client.async_post("/api/cooking-sessions", payload)
             async_resolve_premium_repair(hass, "cooking_mode")
             _LOGGER.info(
@@ -274,7 +196,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
                 session.get("currentStep", 0),
                 session.get("totalSteps", 0),
             )
-            await sync_ha_timers(hass, session)
+            coordinator.async_show_cooking_session(session)
             hass.bus.async_fire(
                 f"{DOMAIN}_cooking_session_started",
                 {
@@ -291,7 +213,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 2. advance_cooking_step ───────────────────────────────────────────────
 
     async def handle_advance_cooking_step(call: ServiceCall) -> None:
-        client = await _async_client_for(call)
+        client, coordinator = await _async_account_for(call)
         session = await _get_active_session(client)
         current_step: int = session.get("currentStep", 0)
         total_steps: int = session.get("totalSteps", 1)
@@ -309,7 +231,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
         updated = await _patch_session(
             client,
             session["id"],
-            {"currentStep": current_step + 1},
+            {"currentStep": current_step + 1, "surface": "HOME_ASSISTANT"},
         )
         _LOGGER.info(
             "[culiplan] Cooking step advanced: session=%s step=%d→%d",
@@ -317,7 +239,7 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
             current_step,
             current_step + 1,
         )
-        await sync_ha_timers(hass, updated)
+        coordinator.async_show_cooking_session(updated)
         hass.bus.async_fire(
             f"{DOMAIN}_cooking_step_advanced",
             {
@@ -331,18 +253,20 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 3. set_recipe_timer ───────────────────────────────────────────────────
 
     async def handle_set_recipe_timer(call: ServiceCall) -> None:
-        client = await _async_client_for(call)
+        client, coordinator = await _async_account_for(call)
         session = await _get_active_session(client)
         label: str = call.data["label"]
         duration_sec: int = call.data["duration_sec"]
         step_index: int | None = call.data.get("step_index")
 
-        import datetime
-
         new_timer: dict[str, Any] = {
+            "id": uuid4().hex,
             "label": label,
             "durationSec": duration_sec,
-            "startedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            # Culiplan only accepts the "Z" notation.
+            "startedAt": dt_util.utcnow()
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z"),
         }
         if step_index is not None:
             new_timer["stepIndex"] = step_index
@@ -357,14 +281,12 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
             session["id"],
             {"timers": existing_timers},
         )
-        entity_id = _timer_entity_id(session["id"], label)
-        await _ha_timer_start(hass, entity_id, duration_sec)
+        coordinator.async_show_cooking_session(updated)
         _LOGGER.info(
-            "[culiplan] Recipe timer set: session=%s label=%s duration=%ds entity=%s",
+            "[culiplan] Recipe timer set: session=%s label=%s duration=%ds",
             session["id"],
             label,
             duration_sec,
-            entity_id,
         )
         hass.bus.async_fire(
             f"{DOMAIN}_recipe_timer_started",
@@ -372,15 +294,13 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
                 "session_id": session["id"],
                 "label": label,
                 "duration_sec": duration_sec,
-                "entity_id": entity_id,
             },
         )
-        _ = updated  # session kept in sync via sync_ha_timers on next event
 
     # ── 4. cancel_recipe_timer ────────────────────────────────────────────────
 
     async def handle_cancel_recipe_timer(call: ServiceCall) -> None:
-        client = await _async_client_for(call)
+        client, coordinator = await _async_account_for(call)
         session = await _get_active_session(client)
         label_or_id: str = call.data["label_or_id"]
 
@@ -403,17 +323,10 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
             for t in existing_timers
             if t.get("id") != label_or_id and t.get("label") != label_or_id
         ]
-        await _patch_session(client, session["id"], {"timers": remaining_timers})
-
-        for timer in to_cancel:
-            entity_id = _timer_entity_id(session["id"], timer.get("label", label_or_id))
-            await _ha_timer_cancel(hass, entity_id)
-            _LOGGER.info(
-                "[culiplan] Recipe timer cancelled: session=%s label=%s entity=%s",
-                session["id"],
-                timer.get("label"),
-                entity_id,
-            )
+        updated = await _patch_session(
+            client, session["id"], {"timers": remaining_timers}
+        )
+        coordinator.async_show_cooking_session(updated)
         hass.bus.async_fire(
             f"{DOMAIN}_recipe_timer_cancelled",
             {
@@ -425,9 +338,10 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 5. pause_cooking_mode ─────────────────────────────────────────────────
 
     async def handle_pause_cooking_mode(call: ServiceCall) -> None:
-        client = await _async_client_for(call)
+        client, coordinator = await _async_account_for(call)
         session = await _get_active_session(client)
-        await _patch_session(client, session["id"], {"status": "paused"})
+        updated = await _patch_session(client, session["id"], {"status": "PAUSED"})
+        coordinator.async_show_cooking_session(updated)
         _LOGGER.info("[culiplan] Cooking session paused: %s", session["id"])
         hass.bus.async_fire(
             f"{DOMAIN}_cooking_session_paused", {"session_id": session["id"]}
@@ -436,36 +350,15 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 6. resume_cooking_mode ────────────────────────────────────────────────
 
     async def handle_resume_cooking_mode(call: ServiceCall) -> None:
-        client = await _async_client_for(call)
-        # For resume the session might be in paused status, so query both
-        try:
-            sessions = await client.async_get(
-                "/api/cooking-sessions?status=paused&limit=1"
-            )
-        except Exception as exc:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="paused_session_fetch_failed",
-                translation_placeholders={"error": str(exc)},
-            ) from exc
-
-        items: list[Any]
-        if isinstance(sessions, list):
-            items = sessions
-        elif isinstance(sessions, dict):
-            items = sessions.get("sessions", sessions.get("data", [])) or []
-        else:
-            items = []
-
-        if not items:
+        client, coordinator = await _async_account_for(call)
+        session = await _get_active_session(client)
+        if session.get("status") != "PAUSED":
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="no_paused_cooking_session",
             )
-
-        session = items[0]
-        updated = await _patch_session(client, session["id"], {"status": "active"})
-        await sync_ha_timers(hass, updated)
+        updated = await _patch_session(client, session["id"], {"status": "ACTIVE"})
+        coordinator.async_show_cooking_session(updated)
         _LOGGER.info("[culiplan] Cooking session resumed: %s", session["id"])
         hass.bus.async_fire(
             f"{DOMAIN}_cooking_session_resumed", {"session_id": session["id"]}
@@ -474,15 +367,10 @@ def async_register_cooking_services(hass: HomeAssistant) -> None:
     # ── 7. complete_cooking_mode ──────────────────────────────────────────────
 
     async def handle_complete_cooking_mode(call: ServiceCall) -> None:
-        client = await _async_client_for(call)
+        client, coordinator = await _async_account_for(call)
         session = await _get_active_session(client)
-        await _patch_session(client, session["id"], {"status": "completed"})
-
-        # Cancel all remaining HA timers
-        for timer in session.get("timers", []):
-            entity_id = _timer_entity_id(session["id"], timer.get("label", "timer"))
-            await _ha_timer_cancel(hass, entity_id)
-
+        await _patch_session(client, session["id"], {"status": "COMPLETED"})
+        coordinator.async_show_cooking_session(None)
         _LOGGER.info("[culiplan] Cooking session completed: %s", session["id"])
         hass.bus.async_fire(
             f"{DOMAIN}_cooking_session_completed", {"session_id": session["id"]}

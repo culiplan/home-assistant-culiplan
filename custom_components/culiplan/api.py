@@ -209,6 +209,14 @@ class CuliplanApiClient:
                 break
         return items
 
+    async def async_get_cooking_session(self) -> dict[str, Any] | None:
+        """Return the active or paused cooking session, or None.
+
+        ``GET /api/cooking-sessions`` answers with the session itself or null.
+        """
+        session = await self._get("/api/cooking-sessions")
+        return session if isinstance(session, dict) and session.get("id") else None
+
     async def async_get_energy_today(self) -> dict[str, Any]:
         """Fetch today's estimated kWh for planned recipes (task-1399)."""
         return cast(dict[str, Any], await self._get("/api/ha/energy/today"))
