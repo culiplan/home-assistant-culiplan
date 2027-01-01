@@ -32,7 +32,8 @@
       "oauth_error": "Erreur OAuth : {error}",
       "missing_configuration": "Intégration non configurée. Veuillez la configurer dans l'interface.",
       "wrong_account": "Vous vous êtes connecté avec un autre compte Culiplan que celui que vous reconfigurez. Réessayez avec le même compte, ou supprimez ce compte et ajoutez le nouveau.",
-      "reconfigure_successful": "Culiplan a été reconfiguré. Vos entités existantes sont conservées."
+      "reconfigure_successful": "Culiplan a été reconfiguré. Vos entités existantes sont conservées.",
+      "reauth_successful": "Vous êtes de nouveau connecté à Culiplan."
     }
   },
   "options": {

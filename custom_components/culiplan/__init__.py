@@ -844,7 +844,9 @@ async def _register_intents(hass: HomeAssistant, entry: ConfigEntry) -> None:
             return
 
         intents_data = data.get("intents", {})
-        for intent_name in intents_data:
+        # The handlers look up the account of the speaker, so once is enough.
+        known = {handler.intent_type for handler in intent.async_get(hass)}
+        for intent_name in intents_data.keys() - known:
             # Cooking-mode intents are handled by local HA service calls.
             if intent_name in _COOKING_INTENT_TO_SERVICE:
                 handler = _make_cooking_intent_handler(intent_name, entry)
@@ -852,7 +854,6 @@ async def _register_intents(hass: HomeAssistant, entry: ConfigEntry) -> None:
                 handler = _make_pantry_add_intent_handler(entry)
             else:
                 handler = _make_intent_handler(intent_name, entry)
-            # async_register is idempotent (overwrites on reload).
             intent.async_register(hass, handler)
 
         _LOGGER.debug(

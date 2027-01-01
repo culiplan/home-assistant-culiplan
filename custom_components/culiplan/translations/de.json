@@ -32,7 +32,8 @@
       "oauth_error": "OAuth-Fehler: {error}",
       "missing_configuration": "Integration nicht konfiguriert. Bitte in der Benutzeroberfläche konfigurieren.",
       "wrong_account": "Du hast dich mit einem anderen Culiplan-Konto angemeldet als dem, das du neu einrichtest. Versuche es mit demselben Konto noch einmal oder entferne dieses Konto und füge das neue hinzu.",
-      "reconfigure_successful": "Culiplan wurde neu eingerichtet. Deine vorhandenen Entitäten bleiben erhalten."
+      "reconfigure_successful": "Culiplan wurde neu eingerichtet. Deine vorhandenen Entitäten bleiben erhalten.",
+      "reauth_successful": "Du bist wieder bei Culiplan angemeldet."
     }
   },
   "options": {

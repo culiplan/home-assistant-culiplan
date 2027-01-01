@@ -494,11 +494,9 @@ async def test_reconfigure_matching_account_updates_entry(hass):
     existing.unique_id = "account-A"
     existing.data = {"ai_mode": "byok"}
     hass.config_entries.async_get_entry = MagicMock(return_value=existing)
-    # async_update_reload_and_abort returns a dict — patch it via flow attr
-    flow.context = {"entry_id": "e1", "user_id": "ha-user-1"}
-    flow.async_update_reload_and_abort = MagicMock(
-        return_value={"type": FlowResultType.ABORT, "reason": "reauth_successful"}
-    )
+    hass.config_entries.async_update_entry = MagicMock()
+    hass.config_entries.async_schedule_reload = MagicMock()
+    flow.context = {"entry_id": "e1", "user_id": "ha-user-1", "source": "reauth"}
     flow.async_set_unique_id = AsyncMock()
 
     result = await flow._async_finish_reconfigure(
@@ -506,7 +504,9 @@ async def test_reconfigure_matching_account_updates_entry(hass):
         culiplan_account_id="account-A",
     )
     assert result["type"] == FlowResultType.ABORT
-    flow.async_update_reload_and_abort.assert_called_once()
+    update = hass.config_entries.async_update_entry.call_args.kwargs
+    assert update["data"] == {"ai_mode": "byok", "token": {"access_token": "tok2"}}
+    hass.config_entries.async_schedule_reload.assert_called_once()
 
 
 @pytest.mark.asyncio

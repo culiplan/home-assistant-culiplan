@@ -112,15 +112,15 @@ async def test_reconfigure_keeps_existing_data_and_adds_no_hint(hass):
     flow = OAuth2FlowHandler()
     flow.hass = hass
     flow.context = {"source": "reconfigure", "entry_id": entry.entry_id}
-    flow.async_update_reload_and_abort = MagicMock(
-        return_value={"type": FlowResultType.ABORT, "reason": "reconfigure_successful"}
-    )
+    hass.config_entries.async_schedule_reload = MagicMock()
 
-    await flow._async_finish_reconfigure(
+    result = await flow._async_finish_reconfigure(
         {"token": {"access_token": "new"}}, "account-A"
     )
 
-    merged = flow.async_update_reload_and_abort.call_args[1]["data"]
+    assert result["reason"] == "reconfigure_successful"
+    hass.config_entries.async_schedule_reload.assert_called_once_with(entry.entry_id)
+    merged = entry.data
     assert merged[CONF_AI_MODE] == AI_MODE_BYOK
     assert merged[CONF_BYOK_PROVIDER] == "openai"
     assert merged["token"]["access_token"] == "new"

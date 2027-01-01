@@ -449,10 +449,16 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
             self._entry_data = _new_entry_data(data)
             return await self.async_step_mealie_offer()
 
+        # Not async_update_reload_and_abort: HA no longer wants that next to an
+        # update listener, and ours only reloads for changed options.
+        entries = self.hass.config_entries
+        entries.async_update_entry(existing, unique_id=unique_id, data=merged_data)
+        entries.async_schedule_reload(existing.entry_id)
+        reconfigured = self.source == config_entries.SOURCE_RECONFIGURE
         return cast(
             _FlowResult,
-            self.async_update_reload_and_abort(
-                existing, unique_id=unique_id, data=merged_data
+            self.async_abort(
+                reason="reconfigure_successful" if reconfigured else "reauth_successful"
             ),
         )
 

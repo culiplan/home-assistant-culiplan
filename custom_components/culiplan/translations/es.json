@@ -32,7 +32,8 @@
       "oauth_error": "Error OAuth: {error}",
       "missing_configuration": "Integración no configurada. Por favor, configúrala en la interfaz de usuario.",
       "wrong_account": "Has iniciado sesión con una cuenta de Culiplan distinta de la que estás configurando de nuevo. Inténtalo otra vez con la misma cuenta, o elimina esta cuenta y añade la nueva.",
-      "reconfigure_successful": "Culiplan se ha configurado de nuevo. Tus entidades se conservan."
+      "reconfigure_successful": "Culiplan se ha configurado de nuevo. Tus entidades se conservan.",
+      "reauth_successful": "Has vuelto a iniciar sesión en Culiplan."
     }
   },
   "options": {

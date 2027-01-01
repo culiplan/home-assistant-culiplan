@@ -277,8 +277,11 @@ async def test_signing_in_again_keeps_the_person(hass):
     flow = OAuth2FlowHandler()
     flow.hass = hass
     flow.context = {"source": "reauth", "entry_id": entry.entry_id}
-    with patch.object(flow, "async_update_reload_and_abort") as finish:
-        await flow._async_finish_reconfigure({"token": {"access_token": "new"}}, None)
-    data = finish.call_args.kwargs["data"]
-    assert data[CONF_HA_USER_ID] == "partner"
-    assert data["token"] == {"access_token": "new"}
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        result = await flow._async_finish_reconfigure(
+            {"token": {"access_token": "new"}}, None
+        )
+    reload.assert_called_once_with(entry.entry_id)
+    assert result["reason"] == "reauth_successful"
+    assert entry.data[CONF_HA_USER_ID] == "partner"
+    assert entry.data["token"] == {"access_token": "new"}
