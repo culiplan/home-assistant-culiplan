@@ -27,7 +27,7 @@ Needs Home Assistant 2025.2 or newer. Older versions could not install the last 
 - **Removing the last account also removes** the voice sentences and your own AI key. The file with that key can now only be read by Home Assistant itself.
 - **Dutch, German, French and Spanish are complete.** The settings, services and several messages were still in English.
 - **Assistants keep the Culiplan tools** after the integration is reloaded, for example when you save its settings.
-- **Ready for the coming Home Assistant versions:** the tools for assistants have the form that Home Assistant will require from 2027.10.
+- **Ready for the coming Home Assistant versions:** the tools for assistants have the form that Home Assistant will require from 2027.10, and signing in again no longer uses a way that newer versions warn about.
 
 ## [0.16.8] - 2026-12-30
 
