@@ -153,7 +153,7 @@ async def test_cooking_by_voice_passes_the_speaker_on(hass, home):
 async def test_assistant_reads_the_pantry_of_the_person_asking(hass, home):
     def ask(context):
         about = MagicMock(spec=llm.LLMContext, context=context, language="nl")
-        return _GetPantryItemsTool().async_call(hass, MagicMock(tool_args={}), about)
+        return _GetPantryItemsTool()._call(hass, MagicMock(tool_args={}), about)
 
     await ask(home.contexts["ann"])
     home.clients["ann"].async_get_pantry_items.assert_awaited_once()

@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any, cast
 
-from aiohttp import ClientSession
+from aiohttp import ClientResponse, ClientSession, ClientTimeout
 
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 
@@ -17,6 +18,9 @@ from .const import BASE_URL, DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 _PANTRY_MAX_PAGES = 10
+
+# Long enough for an answer that an AI model has to write.
+_TIMEOUT = ClientTimeout(total=90, sock_connect=15)
 
 
 def _pantry_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -37,7 +41,7 @@ class CuliplanApiClient:
         session: ClientSession,
         access_token: str,
         *,
-        token_provider: Callable[[], Awaitable[str]] | None = None,
+        token_provider: Callable[..., Awaitable[str]] | None = None,
     ) -> None:
         self._session = session
         self._access_token = access_token
@@ -46,7 +50,8 @@ class CuliplanApiClient:
         # token. Every request resolves the token through this so long-lived
         # entries don't 401 once the captured token ages past its TTL — which
         # otherwise forces a full reauth on the next event-driven REST call or
-        # user service invocation.
+        # user service invocation. Called with the token that was refused, it
+        # returns a new one.
         self._token_provider = token_provider
 
     async def async_get_access_token(self) -> str:
@@ -177,6 +182,8 @@ class CuliplanApiClient:
         ``list[dict]`` shape without leaking the impedance mismatch.
         """
         items = await self._get("/api/shopping-list")
+        if not isinstance(items, list):  # an error page of a proxy, for example
+            raise ValueError("Culiplan sent something else than a shopping list")
         return [{"id": "default", "name": "Shopping List", "items": items}]
 
     async def async_get_pantry_items(self) -> list[dict[str, Any]]:
@@ -224,13 +231,13 @@ class CuliplanApiClient:
         return cast(dict[str, Any], created)
 
     async def async_update_shopping_item(
-        self, list_id: str, item_id: str, completed: bool
+        self, list_id: str, item_id: str, completed: bool, name: str | None = None
     ) -> dict[str, Any]:
         return cast(
             dict[str, Any],
             await self._patch(
                 f"/api/shopping-list/{item_id}",
-                {"checked": completed},
+                {"checked": completed, **({"name": name} if name else {})},
             ),
         )
 
@@ -362,18 +369,35 @@ class CuliplanApiClient:
 
     # ─── HTTP helpers ────────────────────────────────────────────────────────
 
-    async def _get(self, path: str) -> Any:
-        async with self._session.get(
-            f"{BASE_URL}{path}", headers=await self._async_headers()
+    @asynccontextmanager
+    async def _request(
+        self, method: str, path: str, payload: dict[str, Any] | None = None
+    ) -> AsyncIterator[ClientResponse]:
+        """Send a request; when the token is refused, once more with a new one."""
+        body = {} if payload is None else {"json": payload}
+        send = getattr(self._session, method)
+        headers = await self._async_headers()
+        refused = self._access_token
+        async with send(
+            f"{BASE_URL}{path}", headers=headers, timeout=_TIMEOUT, **body
         ) as resp:
+            if resp.status != 401 or self._token_provider is None:
+                yield resp
+                return
+        self._access_token = await self._token_provider(refused)
+        async with send(
+            f"{BASE_URL}{path}", headers=self._headers(), timeout=_TIMEOUT, **body
+        ) as resp:
+            yield resp
+
+    async def _get(self, path: str) -> Any:
+        async with self._request("get", path) as resp:
             self._raise_for_status(resp.status, path)
             resp.raise_for_status()
             return await resp.json()
 
     async def _post(self, path: str, payload: dict[str, Any]) -> Any:
-        async with self._session.post(
-            f"{BASE_URL}{path}", headers=await self._async_headers(), json=payload
-        ) as resp:
+        async with self._request("post", path, payload) as resp:
             self._raise_for_status(resp.status, path)
             if resp.status == 403:
                 # Read the body before raise_for_status() so we can inspect
@@ -408,9 +432,7 @@ class CuliplanApiClient:
         """
         import json as _json
 
-        async with self._session.post(
-            f"{BASE_URL}{path}", headers=await self._async_headers(), json=payload
-        ) as resp:
+        async with self._request("post", path, payload) as resp:
             self._raise_for_status(resp.status, path)
             if not resp.ok:
                 try:
@@ -422,17 +444,13 @@ class CuliplanApiClient:
             return await resp.json()
 
     async def _patch(self, path: str, payload: dict[str, Any]) -> Any:
-        async with self._session.patch(
-            f"{BASE_URL}{path}", headers=await self._async_headers(), json=payload
-        ) as resp:
+        async with self._request("patch", path, payload) as resp:
             self._raise_for_status(resp.status, path)
             resp.raise_for_status()
             return await resp.json()
 
     async def _delete(self, path: str) -> None:
-        async with self._session.delete(
-            f"{BASE_URL}{path}", headers=await self._async_headers()
-        ) as resp:
+        async with self._request("delete", path) as resp:
             self._raise_for_status(resp.status, path)
             resp.raise_for_status()
 

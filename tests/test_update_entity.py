@@ -6,9 +6,11 @@ so its install / auto-install / release-notes behaviour gets covered here.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.util import dt as dt_util
 
 from custom_components.culiplan.update import (
     CuliplanUpdateEntity,
@@ -47,7 +49,17 @@ def _make_entry(options: dict | None = None):
     entry.entry_id = "entry_test"
     entry.data = {}
     entry.options = options or {}
+    entry.disabled_by = None
     return entry
+
+
+def _entity(options: dict | None = None, others: list | None = None):
+    entry = _make_entry(options)
+    ent = CuliplanUpdateEntity(entry)
+    ent.hass = MagicMock()
+    ent.hass.config_entries.async_entries.return_value = [entry, *(others or [])]
+    ent.async_write_ha_state = MagicMock()
+    return ent
 
 
 def _make_release(version: str = "9.9.9", notes: str | None = "release notes"):
@@ -73,12 +85,17 @@ class TestEntityConstruction:
 
 class TestAutoUpdatePreference:
     def test_default_is_on(self):
-        ent = CuliplanUpdateEntity(_make_entry())
-        assert ent._auto_update_enabled() is True
+        assert _entity()._auto_update_enabled() is True
 
     def test_options_override_to_off(self):
-        ent = CuliplanUpdateEntity(_make_entry(options={"auto_update": False}))
-        assert ent._auto_update_enabled() is False
+        assert _entity(options={"auto_update": False})._auto_update_enabled() is False
+
+    def test_off_for_one_account_is_off_for_all(self):
+        """They share the files. An account that is switched off has no say."""
+        other = _make_entry(options={"auto_update": False})
+        assert _entity(others=[other])._auto_update_enabled() is False
+        other.disabled_by = "user"
+        assert _entity(others=[other])._auto_update_enabled() is True
 
 
 class TestAsyncUpdate:
@@ -95,7 +112,7 @@ class TestAsyncUpdate:
 
     @pytest.mark.asyncio
     async def test_newer_release_updates_attrs(self):
-        ent = CuliplanUpdateEntity(_make_entry(options={"auto_update": False}))
+        ent = _entity(options={"auto_update": False})
         ent._attr_installed_version = "0.0.1"
         release = _make_release("9.9.9")
         with patch(
@@ -108,11 +125,8 @@ class TestAsyncUpdate:
 
     @pytest.mark.asyncio
     async def test_auto_install_when_enabled(self):
-        ent = CuliplanUpdateEntity(_make_entry(options={"auto_update": True}))
+        ent = _entity(options={"auto_update": True})
         ent._attr_installed_version = "0.0.1"
-        ent.hass = MagicMock()
-        ent.hass.services.async_call = AsyncMock()
-        ent.async_write_ha_state = MagicMock()
         release = _make_release("9.9.9")
 
         with (
@@ -133,7 +147,7 @@ class TestAsyncUpdate:
 
     @pytest.mark.asyncio
     async def test_auto_install_skipped_when_already_installed_this_release(self):
-        ent = CuliplanUpdateEntity(_make_entry(options={"auto_update": True}))
+        ent = _entity(options={"auto_update": True})
         ent._attr_installed_version = "0.0.1"
         ent._auto_installed_version = "9.9.9"
         release = _make_release("9.9.9")
@@ -174,15 +188,34 @@ class TestReleaseNotes:
         assert await ent.async_release_notes() is None
 
 
+async def test_homes_install_spread_over_a_day():
+    """A bad release can be withdrawn before everybody has it."""
+    now = dt_util.utcnow()
+
+    def turns(hours):
+        release = _make_release()
+        release.published_at = now - timedelta(hours=hours)
+        found = []
+        for number in range(100):
+            ent = _entity()
+            ent._entry.entry_id = f"home{number}"
+            found.append(ent._is_our_turn(release))
+        return sum(found)
+
+    assert turns(0) < 5 < 35 < turns(12) < 65
+    assert turns(24) == 100
+
+
 class TestAsyncInstall:
+    @pytest.fixture(autouse=True)
+    def ask(self):
+        with patch("custom_components.culiplan.update.async_ask_restart") as ask:
+            yield ask
+
     @pytest.mark.asyncio
-    async def test_install_uses_cached_release(self):
-        ent = CuliplanUpdateEntity(_make_entry())
+    async def test_install_asks_for_a_restart(self, ask):
+        ent = _entity()
         ent._latest_release = _make_release("9.9.9")
-        ent.hass = MagicMock()
-        ent.hass.services.async_call = AsyncMock()
-        ent.async_write_ha_state = MagicMock()
-        ent.hass.async_create_task = MagicMock()
 
         with patch(
             "custom_components.culiplan.update.async_perform_update",
@@ -190,15 +223,13 @@ class TestAsyncInstall:
         ) as perform:
             await ent.async_install(version=None, backup=False)
         perform.assert_awaited_once()
-        ent.hass.async_create_task.assert_called_once()
+        ent.hass.services.async_call.assert_not_called()
+        ask.assert_called_once_with(ent.hass, "9.9.9")
+        assert ent._attr_installed_version == "9.9.9"
 
     @pytest.mark.asyncio
     async def test_install_falls_back_to_fresh_check(self):
-        ent = CuliplanUpdateEntity(_make_entry())
-        ent.hass = MagicMock()
-        ent.hass.services.async_call = AsyncMock()
-        ent.async_write_ha_state = MagicMock()
-        ent.hass.async_create_task = MagicMock()
+        ent = _entity()
 
         release = _make_release("9.9.9")
         with (
@@ -218,7 +249,7 @@ class TestAsyncInstall:
     async def test_install_raises_when_github_unreachable(self):
         from homeassistant.exceptions import HomeAssistantError
 
-        ent = CuliplanUpdateEntity(_make_entry())
+        ent = _entity()
         with patch(
             "custom_components.culiplan.update.async_check_latest",
             new=AsyncMock(return_value=None),
@@ -230,10 +261,8 @@ class TestAsyncInstall:
     async def test_install_clears_in_progress_on_failure(self):
         from homeassistant.exceptions import HomeAssistantError
 
-        ent = CuliplanUpdateEntity(_make_entry())
+        ent = _entity()
         ent._latest_release = _make_release("9.9.9")
-        ent.hass = MagicMock()
-        ent.async_write_ha_state = MagicMock()
 
         with patch(
             "custom_components.culiplan.update.async_perform_update",
@@ -261,7 +290,7 @@ class TestSetup:
 
     @pytest.mark.asyncio
     async def test_async_added_to_hass_polls_immediately(self):
-        ent = CuliplanUpdateEntity(_make_entry())
+        ent = _entity()
         ent.async_write_ha_state = MagicMock()
         with patch.object(ent, "async_update", new=AsyncMock()) as update:
             await ent.async_added_to_hass()
@@ -270,7 +299,7 @@ class TestSetup:
     @pytest.mark.asyncio
     async def test_async_added_to_hass_swallows_network_error(self):
         """Startup must NEVER fail because GitHub is unreachable."""
-        ent = CuliplanUpdateEntity(_make_entry())
+        ent = _entity()
         with patch.object(
             ent, "async_update", new=AsyncMock(side_effect=Exception("net"))
         ):

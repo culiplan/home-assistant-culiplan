@@ -12,22 +12,35 @@ Design notes
   ``async_get_clientsession(hass)`` (Platinum rule ``inject-websession``).
 * Zip-slip is guarded by resolving every extracted entry path relative to
   the temp directory and asserting it stays inside.
-* The integration directory is backed up to ``<dir>.bak`` before the swap;
-  any failure after that point restores from ``.bak``.
+* Two linked accounts have an updater each. One lock lets them take turns, and
+  the version on disk tells the second one that the work is done.
+* Nothing is replaced before the download is checked: the version inside it is
+  the one that was announced, this Home Assistant is new enough, and every
+  Python file can be read by this Python.
+* The new files are written completely next to the integration, then two quick
+  renames swap the folders. The work folder holds no ``manifest.json`` at its
+  top, so Home Assistant never mistakes it for an integration.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
+import os
 import shutil
 import tempfile
 import zipfile
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import aiohttp
+from awesomeversion import AwesomeVersion
+from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +55,9 @@ _DOWNLOAD_TIMEOUT = aiohttp.ClientTimeout(total=120)
 # Size of chunks written to disk during streaming download (64 KiB)
 _CHUNK_SIZE = 65536
 
+_WORK_DIR = ".culiplan_update"
+_update_lock = asyncio.Lock()
+
 
 @dataclass
 class LatestRelease:
@@ -51,6 +67,7 @@ class LatestRelease:
     html_url: str
     notes: str
     zipball_url: str
+    published_at: datetime | None = None
 
 
 async def async_check_latest(hass: HomeAssistant) -> LatestRelease | None:
@@ -87,6 +104,7 @@ async def async_check_latest(hass: HomeAssistant) -> LatestRelease | None:
         html_url: str = str(data.get("html_url", ""))
         notes: str = str(data.get("body") or "")
         zipball_url: str = str(data["zipball_url"])
+        published_at = dt_util.parse_datetime(str(data.get("published_at") or ""))
     except (KeyError, TypeError) as exc:
         _LOGGER.debug(
             "[culiplan][updater] Unexpected GitHub API response shape: %s", exc
@@ -98,6 +116,7 @@ async def async_check_latest(hass: HomeAssistant) -> LatestRelease | None:
         html_url=html_url,
         notes=notes,
         zipball_url=zipball_url,
+        published_at=published_at,
     )
 
 
@@ -125,114 +144,124 @@ def is_newer(latest: str, current: str) -> bool:
         return latest > current
 
 
-async def async_perform_update(hass: HomeAssistant, zipball_url: str) -> None:
-    """Download and apply the update from *zipball_url*.
+def _target_dir() -> Path:
+    return Path(__file__).parent
 
-    Steps
-    -----
-    1. Stream the zip to a temporary file (async, uses HA client session).
-    2. Extract to a temp directory in the executor, locate the
-       ``custom_components/culiplan/`` subtree inside the zip.
-    3. Back up the current integration directory by renaming it to
-       ``<dir>.bak`` (any stale ``.bak`` is removed first).
-    4. Copy the extracted subtree into the target location.
-    5. On success remove ``.bak``; on any failure restore from ``.bak``.
 
-    Raises
-    ------
-    Exception
-        Re-raised after rollback so the caller can surface an error to the UI.
+def _manifest_version(folder: Path) -> str | None:
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        return str(manifest["version"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _already_installed(version: str) -> bool:
+    """Return whether the files on disk are this version or a newer one."""
+    on_disk = _manifest_version(_target_dir())
+    return on_disk is not None and not is_newer(version, on_disk)
+
+
+def _check_download(repo_root: Path, source: Path, version: str) -> None:
+    """Raise when these files must not replace the working ones."""
+    found = _manifest_version(source)
+    if found != version:
+        raise ValueError(f"Release {version} contains version {found}")
+
+    try:
+        hacs = json.loads((repo_root / "hacs.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        hacs = {}
+    minimum = hacs.get("homeassistant")
+    if minimum and AwesomeVersion(HA_VERSION) < AwesomeVersion(minimum):
+        raise ValueError(f"Culiplan {version} needs Home Assistant {minimum} or newer")
+
+    for file in source.rglob("*.py"):
+        compile(file.read_bytes(), str(file), "exec")
+
+
+def _extract(zip_path: Path, extract_dir: Path) -> Path:
+    """Unpack the release and return its top folder."""
+    extract_dir.mkdir()
+    with zipfile.ZipFile(zip_path) as zf:
+        # Every member must stay inside extract_dir. Not a string prefix: a
+        # sibling like ".../extractedX" would pass that.
+        root = extract_dir.resolve()
+        for member in zf.infolist():
+            if not (extract_dir / member.filename).resolve().is_relative_to(root):
+                raise ValueError(f"Zip-slip detected for member: {member.filename}")
+        zf.extractall(extract_dir)
+
+    folders = [p for p in extract_dir.iterdir() if p.is_dir()]
+    if not folders:
+        raise ValueError("Zip archive appears to be empty")
+    return folders[0]
+
+
+def _swap_in(source: Path) -> None:
+    """Replace the integration with *source*, or leave it as it was."""
+    target = _target_dir()
+    work = target.parent / _WORK_DIR
+    new, old = work / "new", work / "old"
+
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir()
+    try:
+        shutil.copytree(source, new)
+        os.sync()  # a power cut must not find the new folder with empty files
+        target.rename(old)
+        try:
+            new.rename(target)
+        except OSError:
+            old.rename(target)
+            raise
+    finally:
+        if target.exists():
+            shutil.rmtree(work, ignore_errors=True)
+            # Left behind by the updater of 0.16.8 and older.
+            shutil.rmtree(target.with_suffix(".bak"), ignore_errors=True)
+
+
+def _apply_update(zip_bytes: bytes, version: str) -> None:
+    """Blocking: unpack, check and swap in the files."""
+    with tempfile.TemporaryDirectory() as tmp:
+        zip_path = Path(tmp) / "release.zip"
+        zip_path.write_bytes(zip_bytes)
+        repo_root = _extract(zip_path, Path(tmp) / "extracted")
+        source = repo_root / "custom_components" / "culiplan"
+        if not source.is_dir():
+            raise FileNotFoundError("custom_components/culiplan/ not found in the zip")
+        _check_download(repo_root, source, version)
+        _swap_in(source)
+
+
+async def _download(hass: HomeAssistant, url: str) -> bytes:
+    """Read the release into memory: a few MB, and no disk work in the loop."""
+    buffer = bytearray()
+    async with async_get_clientsession(hass).get(
+        url, timeout=_DOWNLOAD_TIMEOUT, allow_redirects=True
+    ) as resp:
+        resp.raise_for_status()
+        async for chunk in resp.content.iter_chunked(_CHUNK_SIZE):
+            buffer.extend(chunk)
+    return bytes(buffer)
+
+
+async def async_perform_update(hass: HomeAssistant, release: LatestRelease) -> None:
+    """Put the files of *release* on disk. They are used after a restart.
+
+    Does nothing when they are there already. Raises when the download fails or
+    is refused; the installed files are then untouched.
     """
-    target_dir = Path(__file__).parent
-    backup_dir = target_dir.with_suffix(".bak")
-
-    # ── 1. Stream the zip into memory (async, non-blocking) ───────────────────
-    # The download must stay in the event loop (it uses the async aiohttp
-    # session), but every filesystem operation — opening the temp file, the
-    # TemporaryDirectory scandir cleanup, extraction, the copytree swap — is
-    # blocking and must NOT run in the loop. So we buffer the bytes here and
-    # hand all disk work to a single executor job below. Release zips for this
-    # integration are a few MB, well within memory.
-    session = async_get_clientsession(hass)
-    _LOGGER.info("[culiplan][updater] Downloading release zip from %s", zipball_url)
-    try:
-        async with session.get(
-            zipball_url,
-            timeout=_DOWNLOAD_TIMEOUT,
-            allow_redirects=True,
-        ) as resp:
-            resp.raise_for_status()
-            buffer = bytearray()
-            async for chunk in resp.content.iter_chunked(_CHUNK_SIZE):
-                buffer.extend(chunk)
-    except Exception as exc:
-        _LOGGER.error("[culiplan][updater] Download failed: %s", exc)
-        raise
-
-    zip_bytes = bytes(buffer)
-
-    # ── 2-4. All filesystem work runs in the executor ─────────────────────────
-    def _apply_update() -> None:
-        """Blocking: write, extract, validate, back up and swap in the files."""
-        with tempfile.TemporaryDirectory() as tmp_root:
-            tmp_root_path = Path(tmp_root)
-            zip_path = tmp_root_path / "release.zip"
-            with zip_path.open("wb") as fh:
-                fh.write(zip_bytes)
-
-            # Extract + locate custom_components/culiplan/
-            extract_dir = tmp_root_path / "extracted"
-            extract_dir.mkdir(parents=True, exist_ok=True)
-            with zipfile.ZipFile(zip_path) as zf:
-                # Zip-slip guard: every member must resolve to a path that
-                # stays inside extract_dir. Use is_relative_to (not a string
-                # prefix, which a sibling like ".../extractedX" could defeat).
-                extract_root = extract_dir.resolve()
-                for member in zf.infolist():
-                    member_path = (extract_dir / member.filename).resolve()
-                    if not member_path.is_relative_to(extract_root):
-                        raise ValueError(
-                            f"Zip-slip detected for member: {member.filename}"
-                        )
-                zf.extractall(extract_dir)
-
-            # The top-level entry is something like
-            # "culiplan-home-assistant-culiplan-<sha>/"
-            top_level_dirs = [p for p in extract_dir.iterdir() if p.is_dir()]
-            if not top_level_dirs:
-                raise ValueError("Zip archive appears to be empty")
-            repo_root = top_level_dirs[0]
-
-            component_src = repo_root / "custom_components" / "culiplan"
-            if not component_src.is_dir():
-                raise FileNotFoundError(
-                    f"custom_components/culiplan/ not found inside zip at {component_src}"
-                )
-
-            # Back up current dir, then copy the new files in.
-            if backup_dir.exists():
-                shutil.rmtree(backup_dir)
-            # Rename target → .bak (atomic on same filesystem)
-            target_dir.rename(backup_dir)
-            try:
-                shutil.copytree(component_src, target_dir)
-            except Exception:
-                # Restore from backup
-                if target_dir.exists():
-                    shutil.rmtree(target_dir)
-                backup_dir.rename(target_dir)
-                raise
-
-            # Success — remove backup
-            shutil.rmtree(backup_dir)
-
-    try:
-        await hass.async_add_executor_job(_apply_update)
-    except Exception as exc:
-        _LOGGER.error(
-            "[culiplan][updater] Update failed (rolled back to backup if taken): %s",
-            exc,
-        )
-        raise
-
-    _LOGGER.info("[culiplan][updater] Update applied successfully. Restart required.")
+    async with _update_lock:
+        if await hass.async_add_executor_job(_already_installed, release.version):
+            return
+        _LOGGER.info("[culiplan][updater] Downloading %s", release.version)
+        try:
+            zip_bytes = await _download(hass, release.zipball_url)
+            await hass.async_add_executor_job(_apply_update, zip_bytes, release.version)
+        except Exception as exc:
+            _LOGGER.error("[culiplan][updater] Update failed: %s", exc)
+            raise
+        _LOGGER.info("[culiplan][updater] %s is installed", release.version)

@@ -12,7 +12,7 @@ Covers:
 
 from __future__ import annotations
 
-from unittest.mock import ANY, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 import voluptuous as vol
@@ -119,7 +119,6 @@ async def test_get_api_instance_returns_tools() -> None:
 
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 from custom_components.culiplan.const import DOMAIN
 from custom_components.culiplan.llm_api import (
@@ -194,7 +193,7 @@ def test_filter_expiring_includes_soon():
 async def test_meal_plan_tool_not_configured():
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
-    result = await _GetMealPlanTool().async_call(hass, _ti({}), MagicMock())
+    result = await _GetMealPlanTool()._call(hass, _ti({}), MagicMock())
     assert result["error"] == "not_configured"
 
 
@@ -203,7 +202,7 @@ async def test_meal_plan_tool_all_slots():
     plans = [{"id": "p1", "slots": [{"date": "2026-06-07"}, {"date": "2026-06-08"}]}]
     client = MagicMock()
     client.async_get_meal_plans = AsyncMock(return_value=plans)
-    result = await _GetMealPlanTool().async_call(
+    result = await _GetMealPlanTool()._call(
         _hass_with_client(client), _ti({}), MagicMock()
     )
     assert result["count"] == 2
@@ -222,7 +221,7 @@ async def test_meal_plan_tool_filtered():
     ]
     client = MagicMock()
     client.async_get_meal_plans = AsyncMock(return_value=plans)
-    result = await _GetMealPlanTool().async_call(
+    result = await _GetMealPlanTool()._call(
         _hass_with_client(client),
         _ti({"start_date": "2026-06-01", "end_date": "2026-06-08"}),
         MagicMock(),
@@ -237,7 +236,7 @@ async def test_meal_plan_tool_filtered():
 async def test_suggest_tool_no_service():
     hass = MagicMock()
     hass.services.has_service.return_value = False
-    result = await _SuggestMealTool().async_call(hass, _ti({}), MagicMock())
+    result = await _SuggestMealTool()._call(hass, _ti({}), MagicMock())
     assert result["error"] == "not_configured"
 
 
@@ -255,7 +254,7 @@ async def test_suggest_tool_captures_event():
         callbacks[0](ev)
 
     hass.services.async_call = AsyncMock(side_effect=_fire)
-    result = await _SuggestMealTool().async_call(hass, _ti({}), MagicMock())
+    result = await _SuggestMealTool()._call(hass, _ti({}), MagicMock())
     assert result["suggestion"] == "Pasta"
 
 
@@ -263,7 +262,7 @@ async def test_suggest_tool_captures_event():
 async def test_suggest_tool_no_result():
     hass = _hass_with_client(MagicMock())
     hass.bus.async_listen = MagicMock(return_value=MagicMock())
-    result = await _SuggestMealTool().async_call(hass, _ti({}), MagicMock())
+    result = await _SuggestMealTool()._call(hass, _ti({}), MagicMock())
     assert result["error"] == "no_result"
 
 
@@ -274,7 +273,7 @@ async def test_suggest_tool_no_result():
 async def test_add_to_shopping_list():
     client = MagicMock()
     client.async_add_shopping_item = AsyncMock(return_value={"id": "i1"})
-    result = await _AddToShoppingListTool().async_call(
+    result = await _AddToShoppingListTool()._call(
         _hass_with_client(client), _ti({"name": "Milk", "quantity": "1L"}), MagicMock()
     )
     assert result["added"] is True
@@ -284,7 +283,7 @@ async def test_add_to_shopping_list():
 async def test_add_to_shopping_list_no_client():
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
-    result = await _AddToShoppingListTool().async_call(
+    result = await _AddToShoppingListTool()._call(
         hass, _ti({"name": "Milk"}), MagicMock()
     )
     assert result["error"] == "not_configured"
@@ -299,7 +298,7 @@ async def test_find_recipes_envelope():
     client.async_get = AsyncMock(
         return_value={"data": [{"id": "r1", "title": "Pasta"}]}
     )
-    result = await _FindRecipesByIngredientsTool().async_call(
+    result = await _FindRecipesByIngredientsTool()._call(
         _hass_with_client(client), _ti({"ingredients": ["chicken"]}), MagicMock()
     )
     assert result["count"] == 1
@@ -309,7 +308,7 @@ async def test_find_recipes_envelope():
 async def test_find_recipes_bare_list():
     client = MagicMock()
     client.async_get = AsyncMock(return_value=[{"id": "r1", "title": "Soup"}])
-    result = await _FindRecipesByIngredientsTool().async_call(
+    result = await _FindRecipesByIngredientsTool()._call(
         _hass_with_client(client), _ti({"ingredients": ["onion"]}), MagicMock()
     )
     assert result["count"] == 1
@@ -319,7 +318,7 @@ async def test_find_recipes_bare_list():
 async def test_find_recipes_unexpected_response():
     client = MagicMock()
     client.async_get = AsyncMock(return_value="garbage")
-    result = await _FindRecipesByIngredientsTool().async_call(
+    result = await _FindRecipesByIngredientsTool()._call(
         _hass_with_client(client), _ti({"ingredients": ["x"]}), MagicMock()
     )
     assert result["count"] == 0
@@ -329,7 +328,7 @@ async def test_find_recipes_unexpected_response():
 async def test_find_recipes_not_configured():
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
-    result = await _FindRecipesByIngredientsTool().async_call(
+    result = await _FindRecipesByIngredientsTool()._call(
         hass, _ti({"ingredients": ["x"]}), MagicMock()
     )
     assert result["error"] == "not_configured"
@@ -343,7 +342,7 @@ async def test_get_recipe_trims_keys():
     recipe = {"id": "r1", "title": "Pasta", "images": ["bigfile.jpg"], "audit": {}}
     client = MagicMock()
     client.async_get = AsyncMock(return_value=recipe)
-    result = await _GetRecipeTool().async_call(
+    result = await _GetRecipeTool()._call(
         _hass_with_client(client), _ti({"recipe_id": "r1"}), MagicMock()
     )
     assert "images" not in result["recipe"]
@@ -354,7 +353,7 @@ async def test_get_recipe_trims_keys():
 async def test_get_recipe_not_found():
     client = MagicMock()
     client.async_get = AsyncMock(return_value=None)
-    result = await _GetRecipeTool().async_call(
+    result = await _GetRecipeTool()._call(
         _hass_with_client(client), _ti({"recipe_id": "r1"}), MagicMock()
     )
     assert result["error"] == "not_found"
@@ -364,9 +363,7 @@ async def test_get_recipe_not_found():
 async def test_get_recipe_not_configured():
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
-    result = await _GetRecipeTool().async_call(
-        hass, _ti({"recipe_id": "r1"}), MagicMock()
-    )
+    result = await _GetRecipeTool()._call(hass, _ti({"recipe_id": "r1"}), MagicMock())
     assert result["error"] == "not_configured"
 
 
@@ -382,7 +379,7 @@ async def test_pantry_tool_all_items():
             {"id": "p2", "name": "Cheese"},
         ]
     )
-    result = await _GetPantryItemsTool().async_call(
+    result = await _GetPantryItemsTool()._call(
         _hass_with_client(client), _ti({}), MagicMock()
     )
     assert result["count"] == 2
@@ -402,7 +399,7 @@ async def test_pantry_tool_filtered_by_expiry():
             {"id": "p2", "expiresAt": far},
         ]
     )
-    result = await _GetPantryItemsTool().async_call(
+    result = await _GetPantryItemsTool()._call(
         _hass_with_client(client), _ti({"expiring_within_days": 3}), MagicMock()
     )
     assert result["count"] == 1
@@ -414,7 +411,7 @@ async def test_pantry_tool_caps_at_50():
     client.async_get_pantry_items = AsyncMock(
         return_value=[{"id": str(i)} for i in range(60)]
     )
-    result = await _GetPantryItemsTool().async_call(
+    result = await _GetPantryItemsTool()._call(
         _hass_with_client(client), _ti({}), MagicMock()
     )
     assert result["count"] == 50
@@ -425,7 +422,7 @@ async def test_pantry_tool_caps_at_50():
 async def test_pantry_tool_not_configured():
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
-    result = await _GetPantryItemsTool().async_call(hass, _ti({}), MagicMock())
+    result = await _GetPantryItemsTool()._call(hass, _ti({}), MagicMock())
     assert result["error"] == "not_configured"
 
 
@@ -452,7 +449,7 @@ async def test_add_to_pantry_tool_calls_shared_helper():
         "custom_components.culiplan.llm_api._call_pantry_add",
         new=AsyncMock(return_value=envelope),
     ) as helper:
-        result = await _AddToPantryTool().async_call(
+        result = await _AddToPantryTool()._call(
             hass,
             _ti({"name": "Milch", "quantity": 2, "unit": "l", "location": "fridge"}),
             ctx,
@@ -486,7 +483,7 @@ async def test_add_to_pantry_tool_defaults_location_to_pantry():
         "custom_components.culiplan.llm_api._call_pantry_add",
         new=AsyncMock(return_value={"success": True}),
     ) as helper:
-        result = await _AddToPantryTool().async_call(
+        result = await _AddToPantryTool()._call(
             hass, _ti({"name": "rice"}), MagicMock()
         )
     assert helper.call_args.kwargs["location"] == "pantry"
@@ -510,9 +507,7 @@ def test_add_to_pantry_tool_schema_rejects_unknown_location():
 async def test_add_to_pantry_tool_not_configured():
     hass = MagicMock()
     hass.data = {}
-    result = await _AddToPantryTool().async_call(
-        hass, _ti({"name": "milk"}), MagicMock()
-    )
+    result = await _AddToPantryTool()._call(hass, _ti({"name": "milk"}), MagicMock())
     assert result["error"] == "not_configured"
 
 
@@ -527,3 +522,14 @@ def test_register_failure_non_fatal():
         async_register_llm_api(hass)  # must not raise
     finally:
         mod.llm.async_register_api = original  # type: ignore[attr-defined]
+
+
+async def test_the_answer_has_the_form_home_assistant_wants(hass):
+    """Bare before HA 2026.10, in a ToolResult since."""
+    from homeassistant.helpers import llm
+
+    tool = _GetMealPlanTool()
+    with patch.object(tool, "_call", AsyncMock(return_value={"a": 1})):
+        answer = await tool.async_call(hass, _ti({}), MagicMock())
+    assert (answer.data if hasattr(llm, "ToolResult") else answer) == {"a": 1}
+    assert tool.integration == "culiplan"

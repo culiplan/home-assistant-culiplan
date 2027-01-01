@@ -7,6 +7,8 @@ without standing up a full HA instance.
 
 from __future__ import annotations
 
+import logging
+
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -156,3 +158,28 @@ async def test_dinner_party_binary_sensor_async_update_swallows_error():
     sensor = DinnerPartyActiveBinarySensor(coordinator, client, device, entry)
     # Must not raise — last known state preserved
     await sensor.async_update()
+
+
+async def test_dinner_party_sensor_reads_by_itself(hass):
+    """When it is added and whenever the coordinator has news."""
+    from homeassistant.helpers.entity_component import EntityComponent
+
+    from custom_components.culiplan.binary_sensor import DinnerPartyActiveBinarySensor
+    from custom_components.culiplan.coordinator import CuliplanCoordinator
+
+    client = MagicMock()
+    coordinator = CuliplanCoordinator(hass, client, MagicMock())
+    answer = {"is_active": False, "party_id": None}
+    client.async_get = AsyncMock(side_effect=lambda _path: dict(answer))
+    entry = MagicMock(entry_id="e1")
+    sensor = DinnerPartyActiveBinarySensor(coordinator, client, None, entry)
+    sensor._attr_entity_registry_enabled_default = True
+    component = EntityComponent(logging.getLogger(__name__), "binary_sensor", hass)
+    await component.async_add_entities([sensor])
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "off"
+    answer.update(is_active=True, party_id="p1")
+    coordinator.async_set_updated_data({})
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor.entity_id).state == "on"
+    await coordinator.async_shutdown()

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import ClientSession
@@ -418,3 +418,10 @@ class TestTokenProvider:
         )
         assert await client.async_get_access_token() == "tok_static"
         assert client._headers()["Authorization"] == "Bearer tok_static"
+
+
+async def test_a_wrong_answer_is_not_a_shopping_list():
+    client = CuliplanApiClient(MagicMock(), "t")
+    with patch.object(client, "_get", AsyncMock(return_value={"error": "busy"})):
+        with pytest.raises(ValueError):
+            await client.async_get_shopping_lists()

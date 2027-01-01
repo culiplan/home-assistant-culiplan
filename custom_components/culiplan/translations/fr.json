@@ -72,6 +72,17 @@
     "choose_account_users": {
       "title": "Choisissez qui utilise quel compte Culiplan",
       "description": "Au moins un compte Culiplan lié n'a pas de personne définie. Personne ne peut ouvrir ce compte dans le panneau Culiplan tant que vous n'avez pas choisi.\n\nAllez dans **Paramètres → Appareils et services → Culiplan**, sélectionnez **Configurer** pour chaque compte et remplissez **Utilisé par**. C'est le seul compte et tout le monde doit l'utiliser ? Activez alors **Partager avec toute la maison**."
+    },
+    "restart_required": {
+      "title": "Redémarrez Home Assistant pour terminer la mise à jour de Culiplan",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Redémarrez Home Assistant pour terminer la mise à jour de Culiplan",
+            "description": "Culiplan {version} est installé et sera utilisé après un redémarrage. D'ici là, Culiplan continue de fonctionner normalement.\n\nSélectionnez **Valider** pour redémarrer Home Assistant maintenant. Les automatisations et les appareils seront indisponibles un instant."
+          }
+        }
+      }
     }
   },
   "entity": {

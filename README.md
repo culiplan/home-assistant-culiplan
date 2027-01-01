@@ -77,6 +77,8 @@ colour and any token via [card-mod](https://github.com/thomasloven/lovelace-card
 
 ## Installation
 
+Needs Home Assistant 2025.2 or newer.
+
 ### Via HACS (recommended)
 
 1. Open **HACS** in Home Assistant.
@@ -89,7 +91,7 @@ Culiplan is in the HACS default store (since July 2026), so no custom repository
 ### Manual
 
 Copy `custom_components/culiplan/` into your HA `custom_components/` directory and restart.
-After v0.6.0 the integration self-updates from GitHub Releases — no terminal or HACS required.
+After that the integration updates itself from GitHub Releases, no terminal or HACS required. Home Assistant does not restart by itself: a message under **Settings** asks you to, when it suits you. The screens in the Culiplan panel come from culiplan.com and are always up to date, without an update or restart.
 
 ---
 

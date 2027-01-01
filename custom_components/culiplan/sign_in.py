@@ -61,14 +61,28 @@ async def async_ensure_signed_in(session: OAuth2Session) -> None:
         await asyncio.sleep(delay)
 
 
+async def async_renew(session: OAuth2Session, refused: str) -> None:
+    """Get a new access token after Culiplan refused this one.
+
+    A wrong clock, after a power cut for example, makes an old token look valid.
+    """
+    if session.token["access_token"] == refused:
+        _set_expiry(session, 0)
+    await async_ensure_signed_in(session)
+
+
 def _expire_sooner(session: OAuth2Session, seconds: float) -> None:
     """Count the lifetime of a repeated token from the first attempt.
 
     Culiplan repeats its answer unchanged, "valid for 15 minutes" included.
     Using the token too long gets a refusal that looks like being signed out.
     """
+    _set_expiry(session, session.token["expires_at"] - seconds)
+
+
+def _set_expiry(session: OAuth2Session, expires_at: float) -> None:
     entry = session.config_entry
-    token = {**session.token, "expires_at": session.token["expires_at"] - seconds}
+    token = {**session.token, "expires_at": expires_at}
     session.hass.config_entries.async_update_entry(
         entry, data={**entry.data, "token": token}
     )

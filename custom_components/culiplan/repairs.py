@@ -1,7 +1,8 @@
 """
-Culiplan HA Repairs: "feature unavailable" notices + the first-week hint.
+Culiplan HA Repairs: "feature unavailable" notices + the first-week hint,
+and the restart after an update.
 
-Two kinds of issues live here:
+Three kinds of issues live here:
 
 1. ``feature_unavailable_<feature>`` (task-1395, reworded in v0.16.0).
    When the backend answers a call with a structured 403
@@ -20,6 +21,9 @@ Two kinds of issues live here:
    A fixable issue shown once to brand-new installs whose Culiplan account
    has no meals planned. The fix flow is a simple confirm step; finishing it
    records the hint as done so it never comes back.
+
+3. ``restart_required`` (v0.16.9). New files of Culiplan are installed and wait
+   for a restart. Fixing it restarts Home Assistant; any restart clears it.
 
 This module is also HA's ``repairs`` platform for the integration, so it must
 expose ``async_create_fix_flow``.
@@ -40,6 +44,7 @@ _LOGGER = logging.getLogger(__name__)
 
 FEATURE_UNAVAILABLE_PREFIX = "feature_unavailable_"
 FIRST_WEEK_ISSUE_PREFIX = "plan_first_week_"
+RESTART_ISSUE = "restart_required"
 
 # ─── Feature id → human-readable name ────────────────────────────────────────
 
@@ -137,6 +142,22 @@ def async_resolve_premium_repair(
     ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
+# ─── Public API: restart after an update ──────────────────────────────────────
+
+
+def async_ask_restart(hass: HomeAssistant, version: str) -> None:
+    """Show in Settings that the installed update waits for a restart."""
+    ir.async_create_issue(
+        hass,
+        domain=DOMAIN,
+        issue_id=RESTART_ISSUE,
+        is_fixable=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=RESTART_ISSUE,
+        translation_placeholders={"version": version},
+    )
+
+
 # ─── Repairs platform: fix flows ─────────────────────────────────────────────
 
 
@@ -160,6 +181,18 @@ class FirstWeekRepairFlow(ConfirmRepairFlow):
         return await super().async_step_confirm(user_input)
 
 
+class RestartRepairFlow(ConfirmRepairFlow):
+    """Restart Home Assistant after the user confirms it."""
+
+    async def async_step_confirm(self, user_input: dict[str, str] | None = None) -> Any:
+        """Ask, then restart. Home Assistant refuses when its own settings have errors."""
+        if user_input is not None:
+            await self.hass.services.async_call(
+                "homeassistant", "restart", blocking=True
+            )
+        return await super().async_step_confirm(user_input)
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant,
     issue_id: str,
@@ -168,4 +201,6 @@ async def async_create_fix_flow(
     """Create the fix flow for a fixable Culiplan issue."""
     if issue_id.startswith(FIRST_WEEK_ISSUE_PREFIX):
         return FirstWeekRepairFlow(issue_id.removeprefix(FIRST_WEEK_ISSUE_PREFIX))
+    if issue_id == RESTART_ISSUE:
+        return RestartRepairFlow()
     return ConfirmRepairFlow()

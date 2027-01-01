@@ -88,7 +88,7 @@
           "expiry_days": "How far ahead the daily expiring-pantry sensor counts (1–30 days, default 3).",
           "expiry_hours": "When the binary expiring-soon alert fires (1–168 hours, default 48).",
           "debug_ai": "Write AI prompt/response logs to your HA config dir for 24 h. Off by default.",
-          "auto_update": "When on (default), Culiplan installs new releases itself and restarts Home Assistant to apply them. Turn off on Core/venv installs where you'd rather restart Home Assistant manually.",
+          "auto_update": "When on (default), Culiplan installs new releases itself. Home Assistant is not restarted: a message in Settings asks you to do that when it suits you. The files are shared, so turning this off for one Culiplan account turns it off for all of them.",
           "advanced_ai": "Cloud AI is the default. Turn this on to switch to your own API key or a local model.",
           "check_for_update": "Checks GitHub for a newer release and lets you update with one click. No HACS or terminal needed.",
           "ha_user_id": "The person who sees this account in the Culiplan panel. Choosing someone here takes them off their other account. Leave empty for nobody.",
@@ -134,12 +134,12 @@
       },
       "update": {
         "title": "Update Culiplan",
-        "description": "Update available: **{current}** → **{latest}**. Home Assistant will restart automatically to apply the new version.\n\n{notes}",
+        "description": "Update available: **{current}** → **{latest}**. Home Assistant asks you to restart afterwards.\n\n{notes}",
         "data": {
           "confirm": "Update now"
         },
         "data_description": {
-          "confirm": "Downloads the release from GitHub, backs up the current integration directory, swaps the files, and restarts Home Assistant. A backup is kept until the swap succeeds; on failure the old version is restored automatically."
+          "confirm": "Downloads the release from GitHub, checks it and installs it. If anything goes wrong, the version you have now stays in place. The new version is used after you restart Home Assistant."
         }
       }
     },
@@ -151,7 +151,7 @@
       "local_endpoint_unreachable": "Could not reach the local AI endpoint. Check the URL and that the service is running.",
       "local_endpoint_invalid": "The endpoint URL is not valid. Use the format http://host:port (e.g. http://localhost:11434).",
       "update_check_failed": "Could not reach GitHub to check for updates. Check your internet connection and try again.",
-      "update_failed": "The update failed. The previous version has been restored automatically. Check the Home Assistant logs for details."
+      "update_failed": "The update failed. The version you had is still in place. Check the Home Assistant logs for details."
     },
     "abort": {
       "no_action": "No changes were made.",
@@ -159,7 +159,7 @@
       "rollback_failed": "The rollback request failed. Please try again or contact Culiplan support.",
       "up_to_date": "You're already on the latest version of Culiplan.",
       "update_check_failed": "Could not reach GitHub to check for updates. Check your internet connection and try again.",
-      "update_started": "Updating… Home Assistant is restarting to apply the new version of Culiplan."
+      "update_started": "Culiplan is updated. Restart Home Assistant to use the new version: you find the button in Settings."
     }
   },
   "services": {
@@ -291,6 +291,17 @@
     "choose_account_users": {
       "title": "Choose who uses which Culiplan account",
       "description": "No person is set for at least one linked Culiplan account. Nobody can open that account in the Culiplan panel until you choose.\n\nGo to **Settings → Devices & services → Culiplan**, select **Configure** for each account and fill in **Used by**. Is it the only account and should everyone use it? Then turn on **Share with everyone at home**."
+    },
+    "restart_required": {
+      "title": "Restart Home Assistant to finish the Culiplan update",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Restart Home Assistant to finish the Culiplan update",
+            "description": "Culiplan {version} is installed and will be used after a restart. Until then Culiplan keeps working as before.\n\nSelect **Submit** to restart Home Assistant now. Automations and devices are unavailable for a moment."
+          }
+        }
+      }
     }
   },
   "entity": {

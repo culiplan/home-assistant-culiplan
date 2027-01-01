@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 import logging
 from pathlib import Path
 from typing import Any, cast
 
 import yaml
+from aiohttp import ClientError, ClientTimeout
 from homeassistant.components.application_credentials import (
     ClientCredential,
     async_import_client_credential,
 )
+from homeassistant.components.frontend import async_remove_panel
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -22,13 +23,13 @@ from homeassistant.helpers import (
     config_validation as cv,
     intent,
 )
-from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .api import CuliplanApiClient
 from .const import (
     DOMAIN,
     MANIFEST_VERSION,
+    OAUTH2_REVOKE,
     OAUTH_CLIENT_ID,
     PANTRY_LOCATIONS,
     PLATFORMS,
@@ -47,7 +48,7 @@ from .services import (
     async_register_services,
     async_unregister_services,
 )
-from .sign_in import async_ensure_signed_in
+from .sign_in import async_ensure_signed_in, async_renew
 
 
 # ─── Lovelace resource auto-registration (task-1408) ─────────────────────────
@@ -100,9 +101,8 @@ _STALE_RESOURCE_URL_PREFIXES: tuple[str, ...] = (
 # Sidebar panel path — kept module-level so register/unregister refer to the same name.
 PANEL_URL_PATH = "culiplan"
 
-PANTRY_POLL_INTERVAL = timedelta(minutes=15)
-
 _LOGGER = logging.getLogger(__name__)
+_WEB_READY = f"{DOMAIN}_web_ready"
 
 # Hassfest CONFIG_SCHEMA requirement: this integration is config_entry-only.
 # YAML configuration is intentionally unsupported — users set it up via the UI
@@ -495,19 +495,6 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-def _start_pantry_poll(
-    hass: HomeAssistant, entry: ConfigEntry, coordinator: CuliplanCoordinator
-) -> None:
-    """Read the pantry now and then: Culiplan does not push its changes."""
-
-    async def _async_poll(_now: datetime) -> None:
-        await coordinator.async_refresh_pantry()
-
-    entry.async_on_unload(
-        async_track_time_interval(hass, _async_poll, PANTRY_POLL_INTERVAL)
-    )
-
-
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Culiplan from a config entry."""
     implementation = (
@@ -520,7 +507,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     await async_ensure_signed_in(session)
 
-    async def _async_token() -> str:
+    async def _async_token(refused: str | None = None) -> str:
         """Ensure the OAuth token is valid (refresh if near expiry) and return it.
 
         Shared by the REST client and the Socket.IO coordinator so a single
@@ -528,12 +515,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         keeps long-lived entries from 401-ing once the initial token ages out.
 
         Every request passes here, so this is where a refused refresh token
-        stops everything until the user has signed in again.
+        stops everything until the user has signed in again. ``refused`` is an
+        access token that Culiplan did not accept and that must be replaced.
         """
         if coordinator.signed_out:
             raise ConfigEntryAuthFailed("Sign in to Culiplan again to reconnect")
         try:
-            await async_ensure_signed_in(session)
+            if refused is None:
+                await async_ensure_signed_in(session)
+            else:
+                await async_renew(session, refused)
         except ConfigEntryAuthFailed as err:
             coordinator.async_set_signed_out(err)
             raise
@@ -547,8 +538,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     coordinator = CuliplanCoordinator(hass, client, entry)
     await coordinator.async_config_entry_first_refresh()
+    entry.async_on_unload(coordinator.async_stop)  # also when setup fails below
     await coordinator.async_start()
-    _start_pantry_poll(hass, entry, coordinator)
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
         "client": client,
@@ -578,7 +569,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # bundles the Lovelace resources point at.
     await _async_register_sidebar_panel(hass)
     await _async_register_lovelace_resources(hass)
-    entry.async_on_unload(coordinator.async_stop)
     # Reload the entry when OptionsFlow saves so the new ai_mode / pantry
     # windows / debug toggle take effect without requiring the user to
     # disable+enable the integration. Equivalent to OptionsFlowWithReload
@@ -590,8 +580,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Clean up per-entry state when the integration is removed."""
+    """Clean up when an account is removed, and end its sign-in at Culiplan."""
     await async_forget_first_week(hass, entry.entry_id)
+
+    # Home Assistant takes the entry off its list before or after this call,
+    # depending on the version.
+    others = hass.config_entries.async_entries(DOMAIN)
+    if not any(other.entry_id != entry.entry_id for other in others):
+        async_remove_panel(hass, PANEL_URL_PATH, warn_if_unknown=False)
+
+    token = entry.data.get("token") or {}
+    for kind in ("access_token", "refresh_token"):
+        if not token.get(kind):
+            continue
+        try:
+            async with aiohttp_client.async_get_clientsession(hass).post(
+                OAUTH2_REVOKE,
+                json={
+                    "token": token[kind],
+                    "token_type_hint": kind,
+                    "client_id": OAUTH_CLIENT_ID,
+                },
+                timeout=ClientTimeout(total=10),
+            ) as resp:
+                resp.raise_for_status()
+        except (ClientError, TimeoutError) as err:
+            _LOGGER.warning("Could not end the sign-in at Culiplan: %r", err)
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -619,38 +633,41 @@ async def _async_register_sidebar_panel(hass: HomeAssistant) -> None:
     the endpoint via XHR (with the bearer token), receives a JSON redirect URL,
     and sets the iframe src itself.
 
-    Idempotent: ``register_view`` accepts re-registration; the panel registration
-    raises ``ValueError`` on a duplicate path which we treat as success.
+    The panel registration raises ``ValueError`` on a duplicate path, which we
+    treat as success.
     """
     # Imported lazily to avoid pulling the frontend module on integration
     # import (it pulls heavy dependencies that are not needed until setup).
     from homeassistant.components.frontend import async_register_built_in_panel
 
-    # 1. HTTP view that issues the one-time SSO code and returns JSON.
-    #    ``register_view`` is idempotent — calling it again replaces the existing route.
-    hass.http.register_view(CuliplanLaunchView(hass))
+    # Once: Home Assistant cannot remove a web address, so every reload would
+    # add them again.
+    if not hass.data.get(_WEB_READY):
+        # 1. HTTP view that issues the one-time SSO code and returns JSON.
+        hass.http.register_view(CuliplanLaunchView(hass))
 
-    # 2. Serve the frontend directory from a dedicated static path. This
-    #    covers both the sidebar panel (/culiplan_static/culiplan-panel.js)
-    #    and the Lovelace card bundles (/culiplan_static/cards/<name>.js,
-    #    see _LOVELACE_RESOURCES) — subdirectories are served too.
-    #    cache_headers=False ensures the browser always gets the latest version
-    #    after an integration update without requiring a hard-refresh.
-    #    HA 2025.9+ removed the legacy synchronous register_static_path (it did
-    #    blocking I/O in the event loop). Use async_register_static_paths with
-    #    StaticPathConfig where available; fall back for older HA.
-    static_dir = hass.config.path("custom_components/culiplan/frontend")
-    try:
-        from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
+        # 2. Serve the frontend directory from a dedicated static path. This
+        #    covers both the sidebar panel (/culiplan_static/culiplan-panel.js)
+        #    and the Lovelace card bundles (/culiplan_static/cards/<name>.js,
+        #    see _LOVELACE_RESOURCES) — subdirectories are served too.
+        #    cache_headers=False ensures the browser always gets the latest version
+        #    after an integration update without requiring a hard-refresh.
+        #    HA 2025.9+ removed the legacy synchronous register_static_path (it did
+        #    blocking I/O in the event loop). Use async_register_static_paths with
+        #    StaticPathConfig where available; fall back for older HA.
+        static_dir = hass.config.path("custom_components/culiplan/frontend")
+        try:
+            from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
 
-        await hass.http.async_register_static_paths(
-            [StaticPathConfig("/culiplan_static", static_dir, False)]
-        )
-    except ImportError:
-        # HA < 2024.7 — legacy synchronous helper still works.
-        hass.http.register_static_path(
-            "/culiplan_static", static_dir, cache_headers=False
-        )
+            await hass.http.async_register_static_paths(
+                [StaticPathConfig("/culiplan_static", static_dir, False)]
+            )
+        except ImportError:
+            # HA < 2024.7 — legacy synchronous helper still works.
+            hass.http.register_static_path(
+                "/culiplan_static", static_dir, cache_headers=False
+            )
+        hass.data[_WEB_READY] = True
 
     # 3. Register the custom Lit panel (web component) in the sidebar.
     #    HA exposes custom panels via the "custom" component_name of the
@@ -690,16 +707,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             async_unregister_services(hass)
             async_unregister_cooking_services(hass)
             async_unregister_llm_api(hass)
-
-        # Remove sidebar panel only when the *last* config entry is unloaded;
-        # if other entries remain, keep the panel so they keep working.
-        if not hass.config_entries.async_entries(DOMAIN):
-            try:
-                from homeassistant.components.frontend import async_remove_panel
-
-                async_remove_panel(hass, PANEL_URL_PATH)
-            except (KeyError, ValueError, ImportError):
-                pass
 
     return unload_ok
 

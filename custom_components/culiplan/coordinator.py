@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
+from datetime import timedelta
 from typing import Any
 
 import socketio
@@ -23,7 +25,10 @@ HA_NAMESPACE = "/ha-events"
 HA_EVENT = "ha:event"
 HA_ERROR = "ha:error"
 
-_MAX_HEARTBEAT_MISSES = 2
+# Everything is read again this often: what Culiplan does not push (pantry
+# changes) shows up, a failed read is repeated, and a long outage is noticed.
+REFRESH_INTERVAL = timedelta(minutes=15)
+_CONNECT_TIMEOUT = 30
 _RECONNECT_INITIAL_DELAY = 2.0
 _RECONNECT_MAX_DELAY = 120.0
 _RECONNECT_FACTOR = 2.0
@@ -47,17 +52,18 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 hass,
                 _LOGGER,
                 name=DOMAIN,
-                update_interval=None,
+                update_interval=REFRESH_INTERVAL,
                 config_entry=entry,  # type: ignore[call-arg]
             )
         except TypeError:
-            super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=None)
+            super().__init__(
+                hass, _LOGGER, name=DOMAIN, update_interval=REFRESH_INTERVAL
+            )
         self.client = client
         self.entry = entry
         self._sio: socketio.AsyncClient | None = None
         self._reconnect_task: asyncio.Task[None] | None = None
         self._connected = False
-        self._miss_count = 0
         self._stopped = (
             False  # set by async_stop(); guards against post-unload reconnects
         )
@@ -98,6 +104,8 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         retries. Premium-gated endpoints (pantry, energy) returning 403 just
         omit their slice — sensors fall back to ``unavailable``.
         """
+        if self.signed_out:  # this read was planned before the sign-in was refused
+            raise UpdateFailed("Sign in to Culiplan again")
         try:
             meal_plans = await self.client.async_get_meal_plans()
             shopping_lists = await self.client.async_get_shopping_lists()
@@ -106,7 +114,9 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             raise UpdateFailed(f"Culiplan REST fetch failed: {err}") from err
 
-        pantry_items: list[dict[str, Any]] = []
+        # One slice that fails keeps its last value.
+        last = self.data or {}
+        pantry_items: list[dict[str, Any]] = last.get("pantry_items", [])
         try:
             pantry_items = await self.client.async_get_pantry_items()
         except PremiumRequiredError:
@@ -116,7 +126,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Pantry fetch failed (continuing): %s", err)
 
-        energy_today: dict[str, Any] | None = None
+        energy_today: dict[str, Any] | None = last.get("energy_today")
         try:
             energy_today = await self.client.async_get_energy_today()
         except PremiumRequiredError:
@@ -126,7 +136,12 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Energy fetch failed (continuing): %s", err)
 
+        if self._sio is not None and not (self._connected and self._sio.connected):
+            self._connected = False
+            self._schedule_reconnect()
+
         return {
+            **last,
             "meal_plans": meal_plans,
             "shopping_lists": shopping_lists,
             "pantry_items": pantry_items,
@@ -157,17 +172,16 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         async def connect() -> None:
             _LOGGER.info("Connected to Culiplan /ha-events")
             self._connected = True
-            self._miss_count = 0
-            await self.async_refresh()
+            # Not awaited: a connection lost while this handler still runs is
+            # never reported.
+            self.hass.async_create_background_task(
+                self.async_request_refresh(), name=f"{DOMAIN}_refresh"
+            )
 
         @sio.event(namespace=HA_NAMESPACE)  # type: ignore[untyped-decorator]
         async def disconnect(reason: str | None = None) -> None:
             _LOGGER.warning("Disconnected from Culiplan /ha-events: %s", reason)
             self._connected = False
-            self._miss_count += 1
-            if self._miss_count >= _MAX_HEARTBEAT_MISSES:
-                self.last_update_success = False
-                self.async_update_listeners()
             self._schedule_reconnect()
 
         @sio.on(HA_EVENT, namespace=HA_NAMESPACE)  # type: ignore[untyped-decorator]
@@ -179,15 +193,16 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _LOGGER.warning("HA gateway error: %s", payload.get("message"))
 
         try:
-            await sio.connect(
-                BASE_URL,
-                namespaces=[HA_NAMESPACE],
-                auth={"token": access_token},
-                transports=["websocket"],
-                wait_timeout=15,
-            )
-        except socketio.exceptions.ConnectionError as err:
-            _LOGGER.error("Failed to connect to /ha-events: %s", err)
+            async with asyncio.timeout(_CONNECT_TIMEOUT):
+                await sio.connect(
+                    BASE_URL,
+                    namespaces=[HA_NAMESPACE],
+                    auth={"token": access_token},
+                    transports=["websocket"],
+                    wait_timeout=15,
+                )
+        except (socketio.exceptions.ConnectionError, TimeoutError) as err:
+            _LOGGER.warning("Could not connect to /ha-events: %r", err)
             self._connected = False
             self._schedule_reconnect()
 
@@ -216,10 +231,22 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # ID-only payload (§14.3); the full session is re-fetched here.
             await self._refresh_cooking_session()
 
+    async def _async_merge(self, part: dict[str, Any]) -> None:
+        """Show a part that was read again.
+
+        After a failed read the other parts are old, so then everything is read.
+        """
+        if not self.last_update_success:
+            await self.async_request_refresh()
+            return
+        # Not async_set_updated_data: it would put off the next full read.
+        self.data = {**(self.data or {}), **part}
+        self.async_update_listeners()
+
     async def _refresh_meal_plans(self) -> None:
         try:
             meal_plans = await self.client.async_get_meal_plans()
-            self.async_set_updated_data({**(self.data or {}), "meal_plans": meal_plans})
+            await self._async_merge({"meal_plans": meal_plans})
         except ConfigEntryAuthFailed as err:
             self.async_set_signed_out(err)
         except Exception as err:
@@ -228,26 +255,16 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _refresh_shopping_lists(self) -> None:
         try:
             shopping_lists = await self.client.async_get_shopping_lists()
-            self.async_set_updated_data(
-                {**(self.data or {}), "shopping_lists": shopping_lists}
-            )
+            await self._async_merge({"shopping_lists": shopping_lists})
         except ConfigEntryAuthFailed as err:
             self.async_set_signed_out(err)
         except Exception as err:
             _LOGGER.error("Failed to refresh shopping lists: %s", err)
 
-    async def async_refresh_pantry(self) -> None:
-        """Read only the pantry again; the rest of the state stays as it is."""
-        if self.signed_out:
-            return
-        await self._refresh_pantry()
-
     async def _refresh_pantry(self) -> None:
         try:
             pantry_items = await self.client.async_get_pantry_items()
-            self.async_set_updated_data(
-                {**(self.data or {}), "pantry_items": pantry_items}
-            )
+            await self._async_merge({"pantry_items": pantry_items})
         except ConfigEntryAuthFailed as err:
             self.async_set_signed_out(err)
         except Exception as err:
@@ -279,14 +296,10 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 session = items[0]
                 await sync_ha_timers(self.hass, session)
                 # Update coordinator data so Lovelace card can refresh.
-                self.async_set_updated_data(
-                    {**(self.data or {}), "active_cooking_session": session}
-                )
+                await self._async_merge({"active_cooking_session": session})
             else:
                 # Session ended — clear from coordinator data.
-                self.async_set_updated_data(
-                    {**(self.data or {}), "active_cooking_session": None}
-                )
+                await self._async_merge({"active_cooking_session": None})
         except ConfigEntryAuthFailed as err:
             self.async_set_signed_out(err)
         except Exception as err:
@@ -296,9 +309,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Re-fetch today's kWh estimate (task-1399). Called after meal_plan.updated."""
         try:
             energy_today = await self.client.async_get_energy_today()
-            self.async_set_updated_data(
-                {**(self.data or {}), "energy_today": energy_today}
-            )
+            await self._async_merge({"energy_today": energy_today})
         except ConfigEntryAuthFailed as err:
             self.async_set_signed_out(err)
         except Exception as err:
@@ -320,7 +331,8 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             wait = initial_delay
             while not (self._connected or self._stopped or self.signed_out):
                 _LOGGER.info("Reconnecting to Culiplan in %.0f s…", wait)
-                await asyncio.sleep(wait)
+                # Spread: after an outage all homes reconnect at once.
+                await asyncio.sleep(wait * random.uniform(0.5, 1.5))
                 if self._stopped:
                     return
                 try:
@@ -355,6 +367,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self.signed_out or self._stopped:
             return
         self.signed_out = True
+        self.update_interval = None
         _LOGGER.warning(
             "Culiplan refused the sign-in; sign in again to reconnect: %s", err
         )

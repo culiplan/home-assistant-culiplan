@@ -257,6 +257,7 @@ async def test_disabling_the_account_without_a_person_clears_the_notice(hass):
 
 @pytest.mark.asyncio
 async def test_a_deleted_home_assistant_user_leaves_nobody(hass):
+    await hass.auth.async_create_user("Owner")  # the first one cannot be removed
     john = await hass.auth.async_create_user("John")
     gone_before = _entry(hass, ha_user_id="deleted-while-culiplan-was-off")
     entry = _entry(hass, ha_user_id=john.id)

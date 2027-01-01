@@ -402,6 +402,7 @@ async def test_handle_generate_blueprint_missing_entry_raises():
 
     call_obj = MagicMock()
     call_obj.data = {"prompt": "Make a blueprint"}
+    call_obj.context.user_id = None
     with pytest.raises(HomeAssistantError) as excinfo:
         await handler(call_obj)
     assert getattr(excinfo.value, "translation_key", "") == "not_configured"

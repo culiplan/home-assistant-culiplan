@@ -12,6 +12,8 @@ from __future__ import annotations
 import aiohttp
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
 from custom_components.culiplan import async_setup_entry
 
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
@@ -837,28 +839,25 @@ async def test_register_intents_loads_lang_fallback_file(tmp_path):
     hass.async_add_executor_job.assert_awaited_once()
 
 
-@pytest.mark.asyncio
-async def test_async_unload_entry_handles_panel_remove_failure():
-    """The panel-removal exception block (KeyError/ValueError/ImportError) swallows."""
-    from custom_components.culiplan import async_unload_entry
+@pytest.mark.parametrize(("accounts", "panel_stays"), [(1, False), (2, True)])
+async def test_removing_an_account(hass, aioclient_mock, accounts, panel_stays):
+    """The sign-in ends at Culiplan; the last account takes the panel along."""
+    from custom_components.culiplan import async_remove_entry
+    from custom_components.culiplan.const import OAUTH2_REVOKE
 
-    coordinator = MagicMock()
-    entry = MagicMock()
-    entry.entry_id = "e1"
-
-    hass = MagicMock()
-    hass.data = {DOMAIN: {"e1": {"coordinator": coordinator}}}
-    hass.config_entries.async_unload_platforms = AsyncMock(return_value=True)
-    # Only one Culiplan entry → panel-removal path triggers
-    hass.config_entries.async_entries = MagicMock(return_value=[])
-
-    with patch(
-        "homeassistant.components.frontend.async_remove_panel",
-        side_effect=KeyError("not registered"),
-    ):
-        # Must not raise
-        result = await async_unload_entry(hass, entry)
-    assert result is True
+    hass.data["frontend_panels"] = {"culiplan": MagicMock()}
+    token = {"access_token": "a", "refresh_token": "r"}
+    entries = [
+        MockConfigEntry(domain=DOMAIN, data={"token": token}) for _ in range(accounts)
+    ]
+    for entry in entries:
+        entry.add_to_hass(hass)
+    aioclient_mock.post(OAUTH2_REVOKE, status=503)  # must not stop the removal
+    await async_remove_entry(hass, entries[0])
+    sent = [call[2] for call in aioclient_mock.mock_calls]
+    assert [body["token"] for body in sent] == ["a", "r"]
+    assert {body["client_id"] for body in sent} == {"ha-core"}
+    assert ("culiplan" in hass.data["frontend_panels"]) is panel_stays
 
 
 # ─── Final coverage adds ─────────────────────────────────────────────────────

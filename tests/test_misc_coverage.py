@@ -91,7 +91,9 @@ async def test_todo_update_calls_api_and_writes_state():
     entity.async_write_ha_state = MagicMock()
     item = TodoItem(uid="i1", summary="x", status=TodoItemStatus.COMPLETED)
     await entity.async_update_todo_item(item)
-    client.async_update_shopping_item.assert_awaited_once()
+    client.async_update_shopping_item.assert_awaited_once_with(
+        "sl1", item_id="i1", completed=True, name="x"
+    )
 
 
 @pytest.mark.asyncio

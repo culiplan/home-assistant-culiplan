@@ -7,12 +7,16 @@ and verifies the zip-slip guard.
 
 from __future__ import annotations
 
+import asyncio
+import io
+import json
 import zipfile
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from custom_components.culiplan import updater
 from custom_components.culiplan.updater import (
     LatestRelease,
     async_check_latest,
@@ -141,271 +145,131 @@ class TestAsyncCheckLatest:
 # ─── async_perform_update ────────────────────────────────────────────────────
 
 
-def _build_release_zip(
-    zip_path: Path, top_level: str = "culiplan-home-assistant-culiplan-abc"
-) -> None:
-    """Build a minimal release.zip mimicking a GitHub source archive."""
-    with zipfile.ZipFile(zip_path, "w") as zf:
-        zf.writestr(f"{top_level}/README.md", "fake")
-        zf.writestr(
-            f"{top_level}/custom_components/culiplan/__init__.py",
-            "# fake init",
-        )
-        zf.writestr(
-            f"{top_level}/custom_components/culiplan/manifest.json",
-            '{"domain": "culiplan", "version": "9.9.9"}',
-        )
+@pytest.fixture
+def install(tmp_path):
+    """An installed 0.1.0, and a way to install a made-up release over it."""
+    live = tmp_path / "custom_components" / "culiplan"
+    live.mkdir(parents=True)
+    (live / "manifest.json").write_text('{"version": "0.1.0"}')
+    (live / "old.txt").write_text("old")
+    downloads: list[str] = []
 
+    async def run(
+        version="9.9.9", *, inside=None, files=None, hacs=None, raw=None, times=1
+    ):
+        repo = {
+            "custom_components/culiplan/manifest.json": json.dumps(
+                {"version": inside or version}
+            ),
+            "custom_components/culiplan/__init__.py": "OK = 1\n",
+            "hacs.json": json.dumps(hacs or {}),
+            **(files or {}),
+        }
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as zf:
+            for name, text in (raw if raw is not None else repo).items():
+                zf.writestr(name if raw is not None else f"repo-abc/{name}", text)
 
-def _build_zip_slip_zip(zip_path: Path) -> None:
-    """Build a zip with a member that resolves outside the extract dir."""
-    with zipfile.ZipFile(zip_path, "w") as zf:
-        zf.writestr("../../../etc/passwd", "evil")
+        async def download(_hass, url):
+            downloads.append(url)
+            await asyncio.sleep(0)
+            return buffer.getvalue()
 
+        async def executor(fn, *args):
+            return await asyncio.to_thread(fn, *args)
 
-class TestAsyncPerformUpdate:
-    @pytest.mark.asyncio
-    async def test_zip_slip_aborts(self, tmp_path):
-        # Build a malicious zip that would escape the extract dir
-        zip_payload = tmp_path / "release.zip"
-        _build_zip_slip_zip(zip_payload)
-        zip_bytes = zip_payload.read_bytes()
-
-        # Fake aiohttp streaming download
-        resp = MagicMock()
-        resp.raise_for_status = MagicMock()
-
-        async def _iter_chunked(_size):
-            yield zip_bytes
-
-        resp.content.iter_chunked = _iter_chunked
-        resp.__aenter__ = AsyncMock(return_value=resp)
-        resp.__aexit__ = AsyncMock(return_value=False)
-        session = MagicMock()
-        session.get = MagicMock(return_value=resp)
-
-        async def _aej(fn, *args, **kwargs):
-            return fn(*args, **kwargs)
-
-        hass = MagicMock()
-        hass.async_add_executor_job = _aej
-
-        with patch(
-            "custom_components.culiplan.updater.async_get_clientsession",
-            return_value=session,
+        hass = MagicMock(async_add_executor_job=executor)
+        with (
+            patch.object(updater, "_target_dir", lambda: live),
+            patch.object(updater, "_download", download),
         ):
-            with pytest.raises(ValueError, match="Zip-slip"):
-                await async_perform_update(hass, "https://example.test/release.zip")
+            release = LatestRelease(version, "", "", "https://example.test/r.zip")
+            await asyncio.gather(
+                *(async_perform_update(hass, release) for _ in range(times))
+            )
 
-    @pytest.mark.asyncio
-    async def test_download_error_propagates(self):
-        resp = MagicMock()
-        resp.raise_for_status = MagicMock(
-            side_effect=RuntimeError("HTTP 502 Bad Gateway")
-        )
-        resp.__aenter__ = AsyncMock(return_value=resp)
-        resp.__aexit__ = AsyncMock(return_value=False)
-        session = MagicMock()
-        session.get = MagicMock(return_value=resp)
-
-        hass = MagicMock()
-        with patch(
-            "custom_components.culiplan.updater.async_get_clientsession",
-            return_value=session,
-        ):
-            with pytest.raises(RuntimeError):
-                await async_perform_update(hass, "https://example.test/release.zip")
-
-    @pytest.mark.asyncio
-    async def test_empty_zip_raises(self, tmp_path):
-        zip_payload = tmp_path / "empty.zip"
-        with zipfile.ZipFile(zip_payload, "w"):
-            pass  # truly empty
-        zip_bytes = zip_payload.read_bytes()
-
-        resp = MagicMock()
-        resp.raise_for_status = MagicMock()
-
-        async def _iter_chunked(_size):
-            yield zip_bytes
-
-        resp.content.iter_chunked = _iter_chunked
-        resp.__aenter__ = AsyncMock(return_value=resp)
-        resp.__aexit__ = AsyncMock(return_value=False)
-        session = MagicMock()
-        session.get = MagicMock(return_value=resp)
-
-        async def _aej(fn, *args, **kwargs):
-            return fn(*args, **kwargs)
-
-        hass = MagicMock()
-        hass.async_add_executor_job = _aej
-
-        with patch(
-            "custom_components.culiplan.updater.async_get_clientsession",
-            return_value=session,
-        ):
-            with pytest.raises(ValueError, match="empty"):
-                await async_perform_update(hass, "https://example.test/empty.zip")
-
-    @pytest.mark.asyncio
-    async def test_missing_component_dir_raises(self, tmp_path):
-        # Build a zip that has a top-level dir but no custom_components/culiplan
-        zip_payload = tmp_path / "release.zip"
-        with zipfile.ZipFile(zip_payload, "w") as zf:
-            zf.writestr("repo/README.md", "fake")
-            zf.writestr("repo/foo/bar.txt", "irrelevant")
-        zip_bytes = zip_payload.read_bytes()
-
-        resp = MagicMock()
-        resp.raise_for_status = MagicMock()
-
-        async def _iter_chunked(_size):
-            yield zip_bytes
-
-        resp.content.iter_chunked = _iter_chunked
-        resp.__aenter__ = AsyncMock(return_value=resp)
-        resp.__aexit__ = AsyncMock(return_value=False)
-        session = MagicMock()
-        session.get = MagicMock(return_value=resp)
-
-        async def _aej(fn, *args, **kwargs):
-            return fn(*args, **kwargs)
-
-        hass = MagicMock()
-        hass.async_add_executor_job = _aej
-
-        with patch(
-            "custom_components.culiplan.updater.async_get_clientsession",
-            return_value=session,
-        ):
-            with pytest.raises(FileNotFoundError):
-                await async_perform_update(hass, "https://example.test/release.zip")
+    run.live, run.downloads = live, downloads
+    return run
 
 
-# ─── async_perform_update happy path (v0.13.0) ───────────────────────────────
+def _intact(live: Path) -> bool:
+    """The old version is complete and nothing is left next to it."""
+    return (live / "old.txt").exists() and [p.name for p in live.parent.iterdir()] == [
+        "culiplan"
+    ]
 
 
-@pytest.mark.asyncio
-async def test_perform_update_complete_swap(tmp_path, monkeypatch):
-    """End-to-end: download → extract → backup → swap → backup removed."""
-    import zipfile
+async def test_new_files_replace_the_old_ones(install):
+    (install.live.with_suffix(".bak")).mkdir()  # left by an older updater
+    await install()
+    assert json.loads((install.live / "manifest.json").read_text()) == {
+        "version": "9.9.9"
+    }
+    assert not (install.live / "old.txt").exists()
+    assert [p.name for p in install.live.parent.iterdir()] == ["culiplan"]
 
-    from custom_components.culiplan import updater
 
-    # Build a release zip that contains custom_components/culiplan/foo.txt
-    src_zip_path = tmp_path / "release.zip"
-    with zipfile.ZipFile(src_zip_path, "w") as zf:
-        zf.writestr("repo/custom_components/culiplan/foo.txt", "new content")
-    zip_bytes = src_zip_path.read_bytes()
+async def test_two_accounts_install_once(install):
+    await install(times=2)
+    assert len(install.downloads) == 1
+    assert (install.live / "__init__.py").exists()
 
-    # Live integration dir (would normally be the package's own __file__ parent)
-    live_dir = tmp_path / "live"
-    live_dir.mkdir()
-    (live_dir / "old.txt").write_text("old content")
 
-    # Patch `Path(__file__).parent` so `target_dir` resolves to our temp dir.
-    real_path_cls = updater.Path
-    file_path = real_path_cls(updater.__file__)
+async def test_an_older_release_does_not_replace_a_newer_one(install):
+    await install("0.0.9")
+    assert install.downloads == []
 
-    class _ScopedPath(type(file_path)):  # type: ignore[misc]
-        pass  # Just a marker subclass; we override Path with a function.
 
-    def _patched_path(value):
-        # Redirect the integration's own __file__ to our temp dir's updater.py
-        if str(value) == updater.__file__:
-            return real_path_cls(live_dir / "updater.py")
-        return real_path_cls(value)
+@pytest.mark.parametrize(
+    "release",
+    [
+        {"inside": "9.9.8"},  # would install again after every restart
+        {"hacs": {"homeassistant": "2099.1.0"}},
+        {"files": {"custom_components/culiplan/api.py": "def broken(:\n"}},
+        {"raw": {"../../../evil": "x"}},
+        {"raw": {}},
+        {"raw": {"repo/README.md": "x"}},
+    ],
+)
+async def test_a_bad_release_is_refused(install, release):
+    with pytest.raises((ValueError, SyntaxError, FileNotFoundError)):
+        await install(**release)
+    assert _intact(install.live)
 
-    monkeypatch.setattr(updater, "Path", _patched_path)
 
+@pytest.mark.parametrize("step", ["copytree", "rename"])
+async def test_a_failed_swap_leaves_the_old_version(install, step):
+    if step == "copytree":
+        broken = patch.object(updater.shutil, "copytree", side_effect=OSError("full"))
+    else:
+        rename = Path.rename
+
+        def second_rename_fails(self, target):
+            if self.name == "new":
+                raise OSError("busy")
+            return rename(self, target)
+
+        broken = patch.object(Path, "rename", second_rename_fails)
+    with broken, pytest.raises(OSError):
+        await install()
+    assert _intact(install.live)
+
+
+async def test_unfinished_work_is_cleared(install):
+    work = install.live.parent / ".culiplan_update"
+    work.mkdir()
+    (work / "new").mkdir()
+    await install()
+    assert not work.exists()
+
+
+async def test_a_failed_download_is_reported():
     resp = MagicMock()
-    resp.raise_for_status = MagicMock()
-
-    async def _iter_chunked(_size):
-        yield zip_bytes
-
-    resp.content.iter_chunked = _iter_chunked
+    resp.raise_for_status = MagicMock(side_effect=RuntimeError("HTTP 502"))
     resp.__aenter__ = AsyncMock(return_value=resp)
     resp.__aexit__ = AsyncMock(return_value=False)
-    session = MagicMock()
-    session.get = MagicMock(return_value=resp)
-
-    async def _aej(fn, *args, **kwargs):
-        return fn(*args, **kwargs)
-
-    hass = MagicMock()
-    hass.async_add_executor_job = _aej
-
-    with patch(
-        "custom_components.culiplan.updater.async_get_clientsession",
-        return_value=session,
-    ):
-        await updater.async_perform_update(hass, "https://example.test/release.zip")
-
-    # New file in place
-    assert (live_dir / "foo.txt").exists()
-    assert (live_dir / "foo.txt").read_text() == "new content"
-    # Old file gone
-    assert not (live_dir / "old.txt").exists()
-    # Backup cleaned up
-    assert not (live_dir.with_suffix(".bak").exists())
-
-
-@pytest.mark.asyncio
-async def test_perform_update_removes_stale_backup_first(tmp_path, monkeypatch):
-    """An existing `.bak` is wiped before the new backup is taken."""
-    import zipfile
-
-    from custom_components.culiplan import updater
-
-    src_zip_path = tmp_path / "release.zip"
-    with zipfile.ZipFile(src_zip_path, "w") as zf:
-        zf.writestr("repo/custom_components/culiplan/foo.txt", "new content")
-    zip_bytes = src_zip_path.read_bytes()
-
-    live_dir = tmp_path / "live"
-    live_dir.mkdir()
-    (live_dir / "old.txt").write_text("old")
-
-    # Pre-existing stale backup that should be removed before swap.
-    stale_backup = live_dir.with_suffix(".bak")
-    stale_backup.mkdir()
-    (stale_backup / "stale.txt").write_text("stale")
-
-    real_path_cls = updater.Path
-
-    def _patched_path(value):
-        if str(value) == updater.__file__:
-            return real_path_cls(live_dir / "updater.py")
-        return real_path_cls(value)
-
-    monkeypatch.setattr(updater, "Path", _patched_path)
-
-    resp = MagicMock()
-    resp.raise_for_status = MagicMock()
-
-    async def _iter_chunked(_size):
-        yield zip_bytes
-
-    resp.content.iter_chunked = _iter_chunked
-    resp.__aenter__ = AsyncMock(return_value=resp)
-    resp.__aexit__ = AsyncMock(return_value=False)
-    session = MagicMock()
-    session.get = MagicMock(return_value=resp)
-
-    async def _aej(fn, *args, **kwargs):
-        return fn(*args, **kwargs)
-
-    hass = MagicMock()
-    hass.async_add_executor_job = _aej
-
-    with patch(
-        "custom_components.culiplan.updater.async_get_clientsession",
-        return_value=session,
-    ):
-        await updater.async_perform_update(hass, "https://example.test/release.zip")
-
-    # Stale backup gone, swap completed cleanly.
-    assert (live_dir / "foo.txt").exists()
-    assert not stale_backup.exists()
+    session = MagicMock(get=MagicMock(return_value=resp))
+    hass = MagicMock(async_add_executor_job=AsyncMock(return_value=False))
+    with patch.object(updater, "async_get_clientsession", return_value=session):
+        with pytest.raises(RuntimeError):
+            await async_perform_update(hass, LatestRelease("9.9.9", "", "", "u"))

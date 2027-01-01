@@ -2,23 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.culiplan.const import DOMAIN
-from custom_components.culiplan import PANTRY_POLL_INTERVAL, _start_pantry_poll
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.culiplan.coordinator import (
     CuliplanCoordinator,
-    _MAX_HEARTBEAT_MISSES,
+    REFRESH_INTERVAL,
 )
 
 
@@ -98,51 +93,6 @@ async def test_ha_event_shopping_item_triggers_refresh(coordinator, mock_client)
 
 
 # ─── Reconnect logic ──────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_disconnect_schedules_reconnect(coordinator):
-    """A disconnect event schedules the reconnect loop."""
-    coordinator._connected = True
-    coordinator._miss_count = 0
-
-    with patch.object(coordinator, "_schedule_reconnect") as mock_schedule:
-        # Simulate a disconnect callback
-        coordinator._connected = False
-        coordinator._miss_count += 1
-        coordinator._schedule_reconnect()
-        mock_schedule.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_max_heartbeat_misses_marks_unavailable(coordinator):
-    """After _MAX_HEARTBEAT_MISSES disconnects, coordinator marks itself unavailable."""
-    coordinator._connected = True
-    coordinator._miss_count = 0
-    coordinator.last_update_success = True
-
-    with patch.object(coordinator, "async_update_listeners"):
-        for _ in range(_MAX_HEARTBEAT_MISSES):
-            coordinator._miss_count += 1
-
-        if coordinator._miss_count >= _MAX_HEARTBEAT_MISSES:
-            coordinator.last_update_success = False
-            coordinator.async_update_listeners()
-
-    assert not coordinator.last_update_success
-
-
-@pytest.mark.asyncio
-async def test_reconnect_resets_miss_count(coordinator):
-    """Successful reconnect resets the heartbeat miss counter."""
-    coordinator._miss_count = _MAX_HEARTBEAT_MISSES
-    coordinator._connected = False
-
-    # Simulate a successful connect callback
-    coordinator._connected = True
-    coordinator._miss_count = 0
-
-    assert coordinator._miss_count == 0
 
 
 # ─── Token refresh ────────────────────────────────────────────────────────
@@ -475,7 +425,6 @@ async def test_handle_event_unknown_type_is_noop(coordinator):
 async def test_socketio_handlers_invoke_expected_behaviour(coordinator):
     """Pull the four event handlers out of the AsyncClient mock and exercise them."""
     coordinator._stopped = False
-    coordinator._miss_count = 0
     captured_handlers = {}
 
     def _event(namespace=None):  # decorator factory used as @sio.event(namespace=…)
@@ -508,19 +457,16 @@ async def test_socketio_handlers_invoke_expected_behaviour(coordinator):
     ):
         await coordinator._connect()
 
-    # connect handler — runs on a fresh connection
-    with patch.object(coordinator, "async_refresh", new=AsyncMock()) as refresh:
+    with patch.object(coordinator, "async_request_refresh", new=AsyncMock()) as refresh:
         await captured_handlers["connect"]()
+        await coordinator.hass.async_block_till_done(wait_background_tasks=True)
     assert coordinator._connected is True
     refresh.assert_awaited_once()
 
-    # disconnect handler — bumps miss count, triggers reconnect once threshold reached
     with patch.object(coordinator, "_schedule_reconnect") as schedule:
-        # Below threshold: no listener update
-        await captured_handlers["disconnect"]("manual")
-        # At threshold: listeners updated
         await captured_handlers["disconnect"]("server")
-    schedule.assert_called()
+    assert coordinator._connected is False
+    schedule.assert_called_once()
 
     # ha:event handler — forwards to _handle_event
     with patch.object(coordinator, "_handle_event", new=AsyncMock()) as handle:
@@ -613,23 +559,50 @@ async def test_reconnect_loop_breaks_on_stop(coordinator):
     assert coordinator._connected is False
 
 
-@pytest.mark.asyncio
-async def test_pantry_is_read_again_until_unload(hass):
-    """Pantry changes are not pushed, so the expiring count would stay old."""
-    entry = MockConfigEntry(domain=DOMAIN)
-    coordinator = MagicMock(async_refresh_pantry=AsyncMock())
-    _start_pantry_poll(hass, entry, coordinator)
+async def test_everything_is_read_again(hass, mock_client):
+    """Also after a failure, and changes in between do not put it off."""
+    entry = MockConfigEntry(domain="culiplan")
+    coordinator = CuliplanCoordinator(hass, mock_client, entry)
+    coordinator.async_add_listener(lambda: None)
+    await coordinator.async_refresh()
+    start = dt_util.utcnow()
+    meals = mock_client.async_get_meal_plans
+    await coordinator._refresh_shopping_lists()
+    for count, error in ((2, RuntimeError("503")), (3, None)):
+        meals.side_effect = error
+        async_fire_time_changed(hass, start + REFRESH_INTERVAL * (count - 1) * 1.1)
+        await hass.async_block_till_done()
+        assert meals.await_count == count
+        assert coordinator.last_update_success is (error is None)
+    await coordinator.async_shutdown()
 
-    later = dt_util.utcnow() + PANTRY_POLL_INTERVAL + timedelta(seconds=1)
-    async_fire_time_changed(hass, later)
-    await hass.async_block_till_done()
-    coordinator.async_refresh_pantry.assert_awaited_once()
 
-    [stop] = entry._on_unload
-    stop()
-    async_fire_time_changed(hass, later + PANTRY_POLL_INTERVAL)
-    await hass.async_block_till_done()
-    coordinator.async_refresh_pantry.assert_awaited_once()
+async def test_old_meals_are_not_shown_as_current(coordinator, mock_client):
+    """One part that works does not hide that the rest could not be read."""
+    await coordinator.async_refresh()
+    mock_client.async_get_meal_plans.side_effect = RuntimeError("503")
+    await coordinator.async_refresh()
+    await coordinator._refresh_pantry()
+    assert coordinator.last_update_success is False
+    await coordinator.async_shutdown()
+
+
+async def test_a_failed_part_keeps_its_last_value(coordinator, mock_client):
+    mock_client.async_get_pantry_items.return_value = [{"id": "p1"}]
+    await coordinator.async_refresh()
+    mock_client.async_get_pantry_items.side_effect = RuntimeError("503")
+    await coordinator.async_refresh()
+    assert coordinator.data["pantry_items"] == [{"id": "p1"}]
+    await coordinator.async_shutdown()
+
+
+async def test_a_silent_disconnect_is_noticed(coordinator):
+    """The library does not always report a lost connection."""
+    coordinator._sio = MagicMock(connected=False)
+    coordinator._connected = True
+    with patch.object(coordinator, "_schedule_reconnect") as schedule:
+        await coordinator._async_update_data()
+    schedule.assert_called_once()
 
 
 # ─── Refused sign-in ───────────────────────────────────────────────────────
@@ -674,13 +647,19 @@ async def test_partial_refresh_asks_to_sign_in_again(
     mock_entry.async_start_reauth.assert_called_once_with(coordinator.hass)
 
 
-@pytest.mark.asyncio
-async def test_pantry_poll_rests_until_signed_in_again(coordinator, mock_client):
-    """The pantry poll makes no requests with a refused key."""
+async def test_no_more_reads_with_a_refused_key(hass, mock_client):
+    """Nothing is asked again until the user has signed in."""
+    entry = MockConfigEntry(domain="culiplan")
+    entry.async_start_reauth = MagicMock()
+    coordinator = CuliplanCoordinator(hass, mock_client, entry)
+    coordinator.async_add_listener(lambda: None)
     mock_client.async_get_pantry_items.side_effect = ConfigEntryAuthFailed("refused")
-    await coordinator.async_refresh_pantry()
-    await coordinator.async_refresh_pantry()
+    await coordinator._refresh_pantry()
+    async_fire_time_changed(hass, dt_util.utcnow() + REFRESH_INTERVAL * 2)
+    await hass.async_block_till_done()
     mock_client.async_get_pantry_items.assert_awaited_once()
+    mock_client.async_get_meal_plans.assert_not_awaited()
+    await coordinator.async_shutdown()
 
 
 @pytest.mark.asyncio

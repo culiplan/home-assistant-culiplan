@@ -72,6 +72,17 @@
     "choose_account_users": {
       "title": "Kies wie welk Culiplan-account gebruikt",
       "description": "Bij minstens één gekoppeld Culiplan-account is geen persoon ingesteld. Niemand kan dat account openen in het Culiplan-paneel tot je iemand kiest.\n\nGa naar **Instellingen → Apparaten en diensten → Culiplan**, kies **Configureren** bij elk account en vul **Gebruikt door** in. Is het het enige account en mag iedereen het gebruiken? Zet dan **Delen met iedereen in huis** aan."
+    },
+    "restart_required": {
+      "title": "Herstart Home Assistant om de update van Culiplan af te ronden",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Herstart Home Assistant om de update van Culiplan af te ronden",
+            "description": "Culiplan {version} is geïnstalleerd en wordt gebruikt na een herstart. Tot dan blijft Culiplan gewoon werken.\n\nKies **Verzenden** om Home Assistant nu te herstarten. Automatiseringen en apparaten zijn dan even niet beschikbaar."
+          }
+        }
+      }
     }
   },
   "entity": {

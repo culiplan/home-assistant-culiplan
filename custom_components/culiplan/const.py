@@ -13,6 +13,7 @@ PLANNER_URL = f"{WEB_URL}/menu-plan"
 SUPPORT_URL = f"{WEB_URL}/contact"
 OAUTH2_AUTHORIZE = f"{BASE_URL}/api/oauth/authorize"
 OAUTH2_TOKEN = f"{BASE_URL}/api/oauth/token"
+OAUTH2_REVOKE = f"{BASE_URL}/api/oauth/revoke"
 
 # OAuth scopes requested for the ha-core client. Must be a subset of the
 # `allowedScopes` registered for `ha-core` in the backend

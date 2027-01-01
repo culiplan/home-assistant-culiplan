@@ -72,6 +72,17 @@
     "choose_account_users": {
       "title": "Elige quién usa cada cuenta de Culiplan",
       "description": "Al menos una cuenta de Culiplan vinculada no tiene persona asignada. Nadie puede abrir esa cuenta en el panel de Culiplan hasta que elijas.\n\nVe a **Ajustes → Dispositivos y servicios → Culiplan**, selecciona **Configurar** en cada cuenta y rellena **Usada por**. ¿Es la única cuenta y la puede usar todo el mundo? Activa entonces **Compartir con toda la casa**."
+    },
+    "restart_required": {
+      "title": "Reinicia Home Assistant para terminar la actualización de Culiplan",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Reinicia Home Assistant para terminar la actualización de Culiplan",
+            "description": "Culiplan {version} está instalado y se usará después de reiniciar. Hasta entonces, Culiplan sigue funcionando como siempre.\n\nSelecciona **Enviar** para reiniciar Home Assistant ahora. Las automatizaciones y los dispositivos no estarán disponibles por un momento."
+          }
+        }
+      }
     }
   },
   "entity": {

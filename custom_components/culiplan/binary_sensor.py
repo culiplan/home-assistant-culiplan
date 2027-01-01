@@ -29,7 +29,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -174,6 +174,15 @@ class DinnerPartyActiveBinarySensor(
         self._attr_device_info = device
         # Cache the last fetched active-party data from REST endpoint
         self._active_party: dict[str, Any] | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Read the party now; later the coordinator says when."""
+        await super().async_added_to_hass()
+        self.async_schedule_update_ha_state(force_refresh=True)
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self.async_schedule_update_ha_state(force_refresh=True)
 
     @property
     def is_on(self) -> bool:

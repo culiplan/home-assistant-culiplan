@@ -4,6 +4,24 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 
 ## [Unreleased]
 
+Needs Home Assistant 2025.2 or newer. Older versions could not install the last releases either, because of a library they use.
+
+### Changed
+
+- **Home Assistant no longer restarts by itself after an update.** The new version is installed, and a message under Settings asks you to restart when it suits you. Automatic updates are spread over a day, so not every home updates in the same hour.
+
+### Fixed
+
+- **A failed or interrupted update leaves the working version in place.** The download is checked first: it has to be the announced version, suit your Home Assistant and be complete. Only then are the files replaced, all at once. With two linked accounts the update runs once.
+- **Meals, shopping list and pantry keep up after a hiccup.** Everything is read again every 15 minutes, a lost connection is always noticed, and one part that fails keeps its last value instead of emptying.
+- **One refused request no longer signs you out.** The integration first asks for a new key, which helps after a power cut with a wrong clock.
+- **Renaming an item on the shopping list** in Home Assistant is now saved in Culiplan.
+- **The dinner party sensor** works. It never read whether there was a dinner party.
+- **Reconfigure notices when you sign in with another Culiplan account.**
+- **Removing an account ends its sign-in at Culiplan**, and removing the last one takes Culiplan out of the sidebar.
+- **Only administrators can have a blueprint made**, because it adds a file to Home Assistant.
+- **Ready for the coming Home Assistant versions:** the tools for assistants have the form that Home Assistant will require from 2027.10.
+
 ## [0.16.8] - 2026-12-30
 
 ### Fixed

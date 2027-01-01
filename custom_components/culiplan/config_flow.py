@@ -72,6 +72,7 @@ from .ai.local_ai import (
     probe_local_ai_endpoints,
 )
 from .ai.types import ProviderAuthError
+from .repairs import async_ask_restart
 from .updater import LatestRelease, async_check_latest, async_perform_update, is_newer
 
 # HA FlowResult is dict[str, Any] at runtime; cast is used to satisfy strict mypy
@@ -365,7 +366,7 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
     async def _fetch_culiplan_account_id(
         self, oauth_data: dict[str, Any]
     ) -> str | None:
-        """Fetch the Culiplan account id via /api/users/me.
+        """Fetch the Culiplan account id via /api/oauth/userinfo.
 
         Returns ``None`` on any failure so that an OAuth-but-API-down case
         doesn't break setup. The account id is used as ``ConfigEntry.unique_id``
@@ -382,14 +383,14 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
             # so HA can manage connection pooling and DNS resolution centrally.
             session = aiohttp_client.async_get_clientsession(self.hass)
             async with session.get(
-                f"{BASE_URL}/api/users/me",
+                f"{BASE_URL}/api/oauth/userinfo",
                 headers={"Authorization": f"Bearer {access_token}"},
                 timeout=aiohttp.ClientTimeout(total=10),
             ) as resp:
                 if resp.status != 200:
                     return None
                 me = await resp.json()
-                user_id = me.get("id") if isinstance(me, dict) else None
+                user_id = me.get("sub") if isinstance(me, dict) else None
                 return str(user_id) if user_id else None
         except Exception as exc:  # noqa: BLE001
             _LOGGER.warning(
@@ -423,9 +424,12 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
             if existing.unique_id != culiplan_account_id:
                 return cast(_FlowResult, self.async_abort(reason="wrong_account"))
 
-        # Adopt the new unique_id on entries that pre-date this check.
+        # Adopt the id on entries that pre-date this check, unless another entry
+        # already has this account.
+        unique_id = existing.unique_id if existing else None
         if culiplan_account_id:
-            await self.async_set_unique_id(culiplan_account_id)
+            if not await self.async_set_unique_id(culiplan_account_id):
+                unique_id = culiplan_account_id
 
         # Preserve everything the user already configured (AI mode, BYOK
         # provider, Mealie job id, etc); replace just the OAuth identity.
@@ -442,7 +446,9 @@ class OAuth2FlowHandler(  # type: ignore[call-arg]
 
         return cast(
             _FlowResult,
-            self.async_update_reload_and_abort(existing, data=merged_data),
+            self.async_update_reload_and_abort(
+                existing, unique_id=unique_id, data=merged_data
+            ),
         )
 
     async def async_step_reconfigure(
@@ -1189,8 +1195,8 @@ class MealieOptionsFlow(config_entries.OptionsFlow):
 
         Second call (user_input submitted):
           - If ``confirm`` is False: abort with ``no_action``.
-          - If ``confirm`` is True: performs the update, schedules a 2-second
-            delayed HA restart, and aborts with ``update_started``.
+          - If ``confirm`` is True: performs the update, asks for a restart in
+            Settings, and aborts with ``update_started``.
           - On download/swap failure: re-shows the form with an error.
         """
         errors: dict[str, str] = {}
@@ -1235,7 +1241,7 @@ class MealieOptionsFlow(config_entries.OptionsFlow):
             return cast(_FlowResult, self.async_abort(reason="update_check_failed"))
 
         try:
-            await async_perform_update(self.hass, pending.zipball_url)
+            await async_perform_update(self.hass, pending)
         except Exception as exc:  # noqa: BLE001
             _LOGGER.error("[culiplan][updater] Update failed: %s", exc)
             errors["base"] = "update_failed"
@@ -1255,14 +1261,7 @@ class MealieOptionsFlow(config_entries.OptionsFlow):
                 ),
             )
 
-        # Success — schedule a delayed restart so the flow can return first
-        async def _restart() -> None:
-            await asyncio.sleep(2)
-            await self.hass.services.async_call(
-                "homeassistant", "restart", blocking=False
-            )
-
-        self.hass.async_create_task(_restart())
+        async_ask_restart(self.hass, pending.version)
         return cast(_FlowResult, self.async_abort(reason="update_started"))
 
     # ──────────────────────────────────────────────────────────────────────────

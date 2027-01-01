@@ -78,11 +78,12 @@ class CuliplanShoppingList(CoordinatorEntity[CuliplanCoordinator], TodoListEntit
         self.async_write_ha_state()
 
     async def async_update_todo_item(self, item: TodoItem) -> None:
-        """Check or uncheck an item (HA → backend)."""
+        """Check, uncheck or rename an item (HA → backend)."""
         await self.coordinator.client.async_update_shopping_item(
             self._list_id,
             item_id=item.uid or "",
             completed=(item.status == TodoItemStatus.COMPLETED),
+            name=item.summary,
         )
         await self.coordinator._refresh_shopping_lists()  # noqa: SLF001
         self.async_write_ha_state()

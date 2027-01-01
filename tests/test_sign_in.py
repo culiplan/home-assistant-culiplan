@@ -229,7 +229,7 @@ async def test_a_refused_key_is_sent_once_by_the_whole_integration(
         assert calls == ["key-1"]
         assert coordinator.signed_out
         assert coordinator.last_update_success is False
-        start_reauth.assert_called_once_with(hass)
+        start_reauth.assert_called_with(hass)  # HA 2026.10 asks for it as well
         await entry._async_process_on_unload(hass)
 
 

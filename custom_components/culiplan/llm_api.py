@@ -129,7 +129,32 @@ def _not_configured() -> JsonObjectType:
 # ─── Tools ───────────────────────────────────────────────────────────────────
 
 
-class _GetMealPlanTool(llm.Tool):
+class _CuliplanTool(llm.Tool):
+    """A tool the way Home Assistant 2026.10 and newer want it."""
+
+    integration = DOMAIN
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> Any:
+        """Return the answer; older versions of Home Assistant take it bare."""
+        answer = await self._call(hass, tool_input, llm_context)
+        result_type = getattr(llm, "ToolResult", None)
+        return result_type(data=answer) if result_type else answer
+
+    async def _call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> JsonObjectType:
+        raise NotImplementedError
+
+
+class _GetMealPlanTool(_CuliplanTool):
     """Fetch the user's current meal plan."""
 
     name = "get_meal_plan"
@@ -146,7 +171,7 @@ class _GetMealPlanTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -185,7 +210,7 @@ class _GetMealPlanTool(llm.Tool):
         )
 
 
-class _SuggestMealTool(llm.Tool):
+class _SuggestMealTool(_CuliplanTool):
     """Generate a meal suggestion via the Culiplan AI dispatcher."""
 
     name = "suggest_meal"
@@ -208,7 +233,7 @@ class _SuggestMealTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -263,7 +288,7 @@ class _SuggestMealTool(llm.Tool):
         }
 
 
-class _AddToShoppingListTool(llm.Tool):
+class _AddToShoppingListTool(_CuliplanTool):
     """Add an item to the user's shopping list."""
 
     name = "add_to_shopping_list"
@@ -279,7 +304,7 @@ class _AddToShoppingListTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -306,7 +331,7 @@ class _AddToShoppingListTool(llm.Tool):
         }
 
 
-class _FindRecipesByIngredientsTool(llm.Tool):
+class _FindRecipesByIngredientsTool(_CuliplanTool):
     """Search recipes by ingredient list."""
 
     name = "find_recipes_by_ingredients"
@@ -322,7 +347,7 @@ class _FindRecipesByIngredientsTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -372,7 +397,7 @@ class _FindRecipesByIngredientsTool(llm.Tool):
         }
 
 
-class _GetRecipeTool(llm.Tool):
+class _GetRecipeTool(_CuliplanTool):
     """Fetch full details for a single recipe by ID."""
 
     name = "get_recipe"
@@ -387,7 +412,7 @@ class _GetRecipeTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -428,7 +453,7 @@ class _GetRecipeTool(llm.Tool):
         return {"recipe": trimmed}
 
 
-class _GetPantryItemsTool(llm.Tool):
+class _GetPantryItemsTool(_CuliplanTool):
     """Return pantry stock, optionally filtered to items expiring soon."""
 
     name = "get_pantry_items"
@@ -446,7 +471,7 @@ class _GetPantryItemsTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,
@@ -483,7 +508,7 @@ class _GetPantryItemsTool(llm.Tool):
         )
 
 
-class _AddToPantryTool(llm.Tool):
+class _AddToPantryTool(_CuliplanTool):
     """Add stock of an item to the user's pantry."""
 
     name = "add_to_pantry"
@@ -508,7 +533,7 @@ class _AddToPantryTool(llm.Tool):
         }
     )
 
-    async def async_call(
+    async def _call(
         self,
         hass: HomeAssistant,
         tool_input: llm.ToolInput,

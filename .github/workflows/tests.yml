@@ -38,13 +38,11 @@ jobs:
         # catch deprecations on HA latest before users hit them on HAOS.
         # HA 2025.2 onward requires Python ≥3.13; HA 2026.3 onward requires
         # ≥3.14. Each lane must pin the right Python for its HA version or
-        # pip can't resolve the homeassistant pin. 2025.1.4 is the last
-        # HA release on Python 3.12 (the prior 2025.4 lane was unresolvable).
+        # pip can't resolve the homeassistant pin. 2025.2.0 is the minimum in
+        # hacs.json: google-genai needs httpx 0.28, which older HA pins away.
         include:
-          - ha-version: "2024.10.0"
-            python-version: "3.12"
-          - ha-version: "2025.1.4"
-            python-version: "3.12"
+          - ha-version: "2025.2.0"
+            python-version: "3.13"
           - ha-version: "2026.6.0"
             python-version: "3.14"
     steps:
@@ -76,16 +74,12 @@ jobs:
             "PyYAML>=6.0.2" \
             "openai>=1.77.0" \
             "anthropic>=0.49.0,<1" \
+            "google-genai>=1.12.0" \
             "home-assistant-intents"
-          # HA 2024.10 + 2025.1 still pin nabucasa+acme to josepy<2
-          # (ComparableX509); HA 2026.6 moved to josepy>=2. Independently,
-          # HA 2024.10 needs hassil<2 (UnmatchedRangeEntity) while
-          # 2025.1 + 2026.6 work with the latest.
+          # HA 2025.2 still pins nabucasa+acme to josepy<2 (ComparableX509);
+          # HA 2026.6 moved to josepy>=2.
           case "${{ matrix.ha-version }}" in
-            2024.10.0)
-              pip install "hassil<2" "josepy<2"
-              ;;
-            2025.1.4)
+            2025.2.0)
               pip install "hassil" "josepy<2"
               ;;
             *)
@@ -94,32 +88,13 @@ jobs:
               pip install "hassil" "josepy>=2" "habluetooth<10"
               ;;
           esac
-          # google-genai installs are intentionally skipped: every recent
-          # 1.x release depends on httpx>=0.28.1, which conflicts with
-          # HA 2024.10/2025.1's httpx<0.28 pin. The dispatcher imports it
-          # lazily inside its __init__ and every test that touches it
-          # patches the SDK at the upstream module path. Install it only
-          # on the HA 2026.6 lane where the httpx pin allows it.
-          if [ "${{ matrix.ha-version }}" = "2026.6.0" ]; then
-            pip install "google-genai>=1.12.0"
-          fi
 
       - name: Run tests with coverage
-        # 95% Platinum gate applies on the HA 2026.6 lane (which installs
-        # google-genai). The 2024.10/2025.1 lanes skip the ~50 lines in
-        # GoogleDispatcher.dispatch and validate_google_key (their httpx
-        # pin blocks the SDK install), bringing measured coverage to
-        # ~93%. Gate accordingly.
         run: |
-          if [ "${{ matrix.ha-version }}" = "2026.6.0" ]; then
-            FLOOR=95
-          else
-            FLOOR=92
-          fi
           pytest tests/ -v --tb=short \
             --cov=custom_components/culiplan \
             --cov-report=term-missing \
-            --cov-fail-under=$FLOOR
+            --cov-fail-under=95
 
       - name: Upload coverage report
         if: matrix.ha-version == '2026.6.0'

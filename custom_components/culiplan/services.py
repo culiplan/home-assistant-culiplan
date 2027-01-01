@@ -30,7 +30,7 @@ from typing import Any, cast
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import issue_registry as ir
 
 from .const import (
@@ -633,6 +633,11 @@ def async_register_services(hass: HomeAssistant) -> None:
     from .blueprint_generator import handle_generate_blueprint as _handle_bp_gen
 
     async def handle_generate_blueprint(call: ServiceCall) -> None:
+        # It writes an automation file, like the blueprint editor of HA itself.
+        if call.context.user_id:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=call.context)
         entry_id = await async_find_entry_id(hass, call.context)
         if not entry_id:
             raise HomeAssistantError(

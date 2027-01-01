@@ -225,8 +225,8 @@ async def test_update_step_perform_update_failure_re_shows_form(hass):
 
 
 @pytest.mark.asyncio
-async def test_update_step_success_starts_restart(hass):
-    """A successful update schedules a delayed HA restart and aborts."""
+async def test_update_step_success_asks_for_a_restart(hass):
+    """Home Assistant restarts when the user says so, not by itself."""
     from custom_components.culiplan.updater import LatestRelease
 
     flow = _make_options_flow(hass)
@@ -236,18 +236,17 @@ async def test_update_step_success_starts_restart(hass):
         html_url="https://example.test/r",
         notes="",
     )
-    with patch(
-        "custom_components.culiplan.config_flow.async_perform_update",
-        new=AsyncMock(),
+    with (
+        patch(
+            "custom_components.culiplan.config_flow.async_perform_update",
+            new=AsyncMock(),
+        ),
+        patch("custom_components.culiplan.config_flow.async_ask_restart") as ask,
     ):
-        # async_create_task schedules a background _restart() coroutine that
-        # sleeps 2s before calling homeassistant.restart. Patch the create_task
-        # helper so we don't actually wait or fire the restart in the test.
-        with patch.object(flow.hass, "async_create_task") as create_task:
-            result = await flow.async_step_update(user_input={"confirm": True})
+        result = await flow.async_step_update(user_input={"confirm": True})
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "update_started"
-    create_task.assert_called_once()
+    ask.assert_called_once_with(flow.hass, "99.99.99")
 
 
 # ─── _parse_local_endpoint ───────────────────────────────────────────────────
@@ -632,7 +631,7 @@ async def test_fetch_culiplan_account_id_happy_path(hass):
 
     resp = MagicMock()
     resp.status = 200
-    resp.json = AsyncMock(return_value={"id": "user-42"})
+    resp.json = AsyncMock(return_value={"sub": "user-42"})
     resp.__aenter__ = AsyncMock(return_value=resp)
     resp.__aexit__ = AsyncMock(return_value=False)
     session = MagicMock()

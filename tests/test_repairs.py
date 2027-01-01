@@ -325,3 +325,26 @@ class TestServicesRepairIntegration:
                 await fill_handler(service_call)
 
             mock_create_repair.assert_called_once()
+
+
+async def test_restart_after_an_update(hass):
+    """The message restarts Home Assistant only after the user confirms it."""
+    from homeassistant.helpers import issue_registry as ir
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    from custom_components.culiplan.repairs import (
+        async_ask_restart,
+        async_create_fix_flow,
+    )
+
+    restarts = async_mock_service(hass, "homeassistant", "restart")
+    async_ask_restart(hass, "9.9.9")
+    issue = ir.async_get(hass).async_get_issue("culiplan", "restart_required")
+    assert issue.is_fixable and not issue.is_persistent
+
+    flow = await async_create_fix_flow(hass, "restart_required", None)
+    flow.hass, flow.handler, flow.issue_id = hass, "culiplan", "restart_required"
+    await flow.async_step_init()
+    assert restarts == []
+    await flow.async_step_confirm({})
+    assert len(restarts) == 1

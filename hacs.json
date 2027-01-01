@@ -1,5 +1,6 @@
 {
   "name": "Culiplan",
+  "homeassistant": "2025.2.0",
   "render_readme": true,
   "country": ["BE", "NL", "DE", "FR", "ES", "GB", "US", "AU"],
   "zip_release": false
