@@ -180,7 +180,7 @@ class DinnerPartyActiveBinarySensor(
         await super().async_added_to_hass()
         self.async_schedule_update_ha_state(force_refresh=True)
 
-    @callback
+    @callback  # type: ignore[untyped-decorator]
     def _handle_coordinator_update(self) -> None:
         self.async_schedule_update_ha_state(force_refresh=True)
 

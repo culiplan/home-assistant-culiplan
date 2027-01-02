@@ -38,6 +38,8 @@ _RECONNECT_FACTOR = 2.0
 class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Push-first coordinator backed by the /ha-events Socket.IO namespace."""
 
+    data: dict[str, Any]
+
     def __init__(
         self,
         hass: HomeAssistant,
@@ -274,7 +276,7 @@ class CuliplanCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:
             _LOGGER.error("Failed to refresh pantry items: %s", err)
 
-    @callback
+    @callback  # type: ignore[untyped-decorator]
     def async_show_cooking_session(self, session: dict[str, Any] | None) -> None:
         """Show what is being cooked and let its timers run."""
         self.recipe_timers.async_sync(session)

@@ -31,7 +31,7 @@ class RecipeTimers:
         self._running: dict[str, CALLBACK_TYPE] = {}
         self._rung: set[str] = set()
 
-    @callback
+    @callback  # type: ignore[untyped-decorator]
     def async_sync(self, session: dict[str, Any] | None) -> None:
         """Follow the timers of this session; without a session, stop them all.
 
@@ -48,7 +48,7 @@ class RecipeTimers:
                 continue
             self._start(session.get("id"), timer, left)
 
-    @callback
+    @callback  # type: ignore[untyped-decorator]
     def async_stop(self) -> None:
         """Stop counting. Culiplan keeps the timers, so they can be picked up again."""
         self.async_sync(None)
