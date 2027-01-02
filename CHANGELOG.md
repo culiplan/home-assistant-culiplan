@@ -4,6 +4,8 @@ All notable changes to the Culiplan Home Assistant integration are documented he
 
 ## [Unreleased]
 
+## [0.17.0] - 2027-01-02
+
 Needs Home Assistant 2025.2 or newer. Older versions could not install the last releases either, because of a library they use.
 
 ### Changed
@@ -30,6 +32,8 @@ Needs Home Assistant 2025.2 or newer. Older versions could not install the last 
 - **Ready for the coming Home Assistant versions:** the tools for assistants have the form that Home Assistant will require from 2027.10, and signing in again no longer uses a way that newer versions warn about.
 
 ## [0.16.8] - 2026-12-30
+
+Not published on its own; part of 0.17.0.
 
 ### Fixed
 
